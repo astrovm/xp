@@ -24,4 +24,5 @@ export async function extractSwf(inputPath?: string) {
   await writeFile(outputPath, input.subarray(-(fileSize + 8), -8));
 }
 
+// Stryker disable next-line all: only a subprocess runs the entry point, and Stryker turns mutants on only in the test process.
 if (import.meta.main) await extractSwf(Bun.argv[2]);

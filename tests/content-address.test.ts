@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
@@ -52,7 +53,7 @@ async function listing(root: string, directory = ""): Promise<string[]> {
 }
 
 const address = (root: string, options: Partial<ContentAddressOptions> = {}) =>
-  contentAddress(root, { fixed: [], packages: [], ...options });
+  contentAddress(root, { fixed: [], packages: [], origins: [], ...options });
 
 const read = (root: string, path: string) => readFile(join(root, path), "utf8");
 
@@ -83,7 +84,7 @@ describe("findReferences", () => {
     "vendor/pipes/abc/",
   ]);
   const exists = (path: string) => files.has(path);
-  const targets = (source: string, file: string, origins?: string[]) =>
+  const targets = (source: string, file: string, origins: string[] = []) =>
     findReferences(source, file, exists, origins).map(
       ({ target, form, dotSlash }) => [target, form, dotSlash],
     );
@@ -326,5 +327,158 @@ describe("contentAddress", () => {
     await expect(
       address(root, { fixed: ["index.html", "capture.html"] }),
     ).rejects.toThrow("Fixed files are missing: capture.html");
+  });
+});
+
+describe("findReferences edge cases", () => {
+  const find = (
+    source: string,
+    file: string,
+    paths: string[],
+    origins: string[] = [],
+  ) =>
+    findReferences(source, file, (path) => paths.includes(path), origins).map(
+      ({ target, form, dotSlash }) => [target, form, dotSlash],
+    );
+
+  test("reads paths after whitespace and with doubled slashes", () => {
+    expect(find("load js/main.js;", "js/x.js", ["js/main.js"])).toEqual([
+      ["js/main.js", "root", false],
+    ]);
+    expect(find('"..//main.js"', "js/apps/x.js", ["js/main.js"])).toEqual([
+      ["js/main.js", "relative", false],
+    ]);
+  });
+
+  test("resolves ./ against the file even where the root has the path", () => {
+    expect(
+      find('"./apps/notes.js"', "js/main.js", [
+        "apps/notes.js",
+        "js/apps/notes.js",
+      ]),
+    ).toEqual([["js/apps/notes.js", "relative", true]]);
+  });
+
+  test("resolves bare paths in CSS against its own folder first", () => {
+    expect(
+      find('url("img/a.png")', "css/main.css", ["img/a.png", "css/img/a.png"]),
+    ).toEqual([["css/img/a.png", "relative", false]]);
+  });
+
+  test("never points above the root, whatever exists", () => {
+    const anything = () => true;
+    expect(
+      findReferences('"../index.html" "/../x.js"', "index.html", anything, []),
+    ).toEqual([]);
+    expect(findReferences('"../../a.js"', "js/x.js", anything, [])).toEqual([]);
+  });
+
+  test("lists references in source order", () => {
+    expect(
+      find(
+        '"js/main.js" "https://xp.example/assets/bliss.jpg" "apps/notes.js"',
+        "js/x.js",
+        ["js/main.js", "assets/bliss.jpg", "apps/notes.js"],
+        ["https://xp.example"],
+      ),
+    ).toEqual([
+      ["js/main.js", "root", false],
+      ["assets/bliss.jpg", "absolute", false],
+      ["apps/notes.js", "root", false],
+    ]);
+  });
+});
+
+describe("contentAddress edge cases", () => {
+  test("lists files in name order", async () => {
+    const names = ["j.txt", "i.txt", "h.txt", "g.txt", "f.txt", "e.txt"];
+    const root = await site(
+      Object.fromEntries(names.map((name) => [`d/${name}`, name])),
+    );
+    const result = await address(root);
+    expect([...result.files.keys()]).toEqual(
+      names.map((name) => `d/${name}`).sort(),
+    );
+  });
+
+  test("names every missing fixed file", async () => {
+    const root = await site({ "index.html": "" });
+    await expect(
+      address(root, { fixed: ["a.html", "b.html"] }),
+    ).rejects.toThrow("Fixed files are missing: a.html, b.html");
+  });
+
+  test("scans .mjs files and skips dotfiles with no extension", async () => {
+    const root = await site({
+      "js/util.js": "util",
+      "js/mod.mjs": 'import "./util.js";',
+      "conf/.js": 'load("js/util.js")',
+    });
+    const result = await address(root);
+    const util = result.files.get("js/util.js")!;
+    expect(await read(root, result.files.get("js/mod.mjs")!)).toBe(
+      `import "./${util.slice(3)}";`,
+    );
+    expect(await read(root, result.files.get("conf/.js")!)).toBe(
+      'load("js/util.js")',
+    );
+  });
+
+  test("never rewrites paths into a mapped package", async () => {
+    const root = await site({
+      "a/game/main.swf": "swf",
+      "b.js": 'const game = "a/game/main.swf";',
+    });
+    const result = await address(root, {
+      packages: [{ path: "a/game", mapped: true }],
+    });
+    expect(await read(root, result.files.get("b.js")!)).toBe(
+      'const game = "a/game/main.swf";',
+    );
+  });
+
+  test("a package in a cycle keeps its own paths and binary files", async () => {
+    const root = await site({
+      "js/loader.js": 'const url = "vendor/tool/index.js";',
+      "vendor/tool/index.js":
+        'const back = "/js/loader.js"; const data = "data.bin";',
+      "vendor/tool/data.bin": "data",
+    });
+    const result = await address(root, {
+      packages: [{ path: "vendor/tool" }],
+    });
+    const loader = result.files.get("js/loader.js")!;
+    const tool = result.packages.get("vendor/tool")!;
+    expect(await read(root, `${tool}/index.js`)).toBe(
+      `const back = "/${loader}"; const data = "data.bin";`,
+    );
+    expect(await read(root, `${tool}/data.bin`)).toBe("data");
+  });
+
+  test("hashes a cycle from its members' own text in name order", async () => {
+    const a = 'load("js/../js/b.js")';
+    const b = 'load("js/a.js")';
+    const root = await site({ "js/a.js": a, "js/b.js": b });
+    const hash = createHash("sha256")
+      .update("js/a.js")
+      .update(a)
+      .update("js/b.js")
+      .update(b)
+      .digest("hex")
+      .slice(0, 8);
+    const result = await address(root);
+    expect(result.files.get("js/a.js")).toBe(`js/a.${hash}.js`);
+    expect(await read(root, `js/a.${hash}.js`)).toBe(`load("js/b.${hash}.js")`);
+  });
+
+  test("keeps the exact bytes of unchanged text files", async () => {
+    const raw = Buffer.from([0x6c, 0x6f, 0x61, 0x64, 0xff, 0xfe]);
+    const root = await site({});
+    await mkdir(join(root, "js"));
+    await writeFile(join(root, "js/raw.js"), raw);
+    const result = await address(root);
+    const renamed = result.files.get("js/raw.js")!;
+    expect(renamed).toBe(`js/raw.${fileHash(raw)}.js`);
+    expect(await readFile(join(root, renamed))).toEqual(raw);
   });
 });

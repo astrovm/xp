@@ -10,9 +10,10 @@ import {
   symlink,
   stat,
   unlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { tmpdir } from "node:os";
 
 import {
@@ -22,6 +23,7 @@ import {
   build,
   compressFonts,
   createPrecacheManifest,
+  describeGamePackages,
   generateServiceWorker,
   getDeploymentVersion,
   isContentAddressed,
@@ -29,6 +31,7 @@ import {
   prepareDoomPackage,
   prepareEntryPoints,
   replaceOutput,
+  runBuildCommand,
   runGit,
   DEFAULT_OUTPUT_DIR,
   DEFAULT_UPDATE_STABILITY_DELAY_MS,
@@ -338,11 +341,17 @@ describe("build metadata", () => {
   });
 
   test("rejects invalid git output", () => {
-    const outputs = ["not-a-date", "abcdef1"];
-    const git = () => outputs.shift() ?? "";
-    expect(() => getDeploymentVersion("HEAD", "/tmp", git)).toThrow(
-      "invalid commit date",
-    );
+    for (const [date, revision, message] of [
+      ["not-a-date", "abcdef1", "invalid commit date: not-a-date"],
+      ["x2026-07-28", "abcdef1", "invalid commit date: x2026-07-28"],
+      ["2026-07-28x", "abcdef1", "invalid commit date: 2026-07-28x"],
+      ["2026-07-28", "xabcdef1", "invalid revision: xabcdef1"],
+      ["2026-07-28", "abcdef1x", "invalid revision: abcdef1x"],
+    ]) {
+      const outputs = [date, revision];
+      const git = () => outputs.shift() ?? "";
+      expect(() => getDeploymentVersion("HEAD", "/tmp", git)).toThrow(message);
+    }
   });
 
   test("names files by content and writes matching manifests", async () => {
@@ -570,7 +579,16 @@ describe("service worker and artifact validation", () => {
         "pinball data",
     });
 
-    await generateServiceWorker(root, VERSION);
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await generateServiceWorker(root, VERSION);
+      expect(log.mock.calls).toEqual([
+        ["Generating service worker..."],
+        ["  - Service worker precaches 5 files"],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
 
     const worker = await readFile(join(root, "sw.js"), "utf8");
     expect(() => new Function("self", "importScripts", worker)).not.toThrow();
@@ -670,10 +688,20 @@ describe("cache rules", () => {
       "favicon.12345678.ico": "",
       "js/main.12345678.js": "",
       "swf/game.0123456789abcdef/main.swf": "",
+      // Only an exact release worker name keeps a short cache.
+      "asw.v1.js": "",
+      "sw.v1.js.map": "",
+      _headers: "old rules",
     });
     await writeHeaders(root);
     expect(await readFile(join(root, "_headers"), "utf8")).toBe(
-      ["/favicon.12345678.ico", "/js/*", "/swf/*"]
+      [
+        "/asw.v1.js",
+        "/favicon.12345678.ico",
+        "/js/*",
+        "/sw.v1.js.map",
+        "/swf/*",
+      ]
         .map(
           (path) =>
             `${path}\n  Cache-Control: public, max-age=31536000, immutable\n`,
@@ -699,6 +727,7 @@ describe("cache rules", () => {
       "js/main.js",
       "js/main.1234567.js",
       "swf/game/main.swf",
+      "swf/game.0123456789abcdef0/main.swf",
       "game.0123456789abcdef",
       "js/core.ruffle.abc.js",
       `js/${RUFFLE_WASM}.map`,
@@ -764,6 +793,8 @@ describe("atomic build", () => {
     const source = join(project, "site");
     const output = join(project, "dist");
     await makeSource(source);
+    const fileTime = new Date("2001-02-03T04:05:06.000Z");
+    await utimes(join(source, "assets/xp/bliss.jpg"), fileTime, fileTime);
     const originalFiles = await fileSnapshot(source);
     await build({
       sourceDir: source,
@@ -801,6 +832,13 @@ describe("atomic build", () => {
     ).toBeFalse();
     const rootHtml = await readFile(join(output, "index.html"), "utf8");
     expect(rootHtml).not.toContain("<base");
+    // Files keep the times from the source tree.
+    const wallpaper = (await readdir(join(output, "assets/xp"))).find((name) =>
+      name.startsWith("bliss."),
+    )!;
+    expect(
+      (await stat(join(output, "assets/xp", wallpaper))).mtime.getTime(),
+    ).toBe(fileTime.getTime());
     const metadata = JSON.parse(
       await readFile(join(output, "version.json"), "utf8"),
     );
@@ -869,6 +907,7 @@ describe("atomic build", () => {
 
 describe("build inputs and release metadata validation", () => {
   test("CLI defaults and explicit paths, revision and delay are parsed consistently", () => {
+    expect(DEFAULT_OUTPUT_DIR).toBe(join(import.meta.dir, "..", "dist"));
     expect(parseBuildArguments([])).toEqual({
       outputDir: DEFAULT_OUTPUT_DIR,
       revision: "HEAD",
@@ -898,17 +937,27 @@ describe("build inputs and release metadata validation", () => {
       ]).outputDir,
     ).toEndWith("/relative-dist");
   });
-  for (const args of [
-    ["--output"],
-    ["--revision"],
-    ["--update-delay-hours"],
-    ["--unknown"],
-    ["--update-delay-hours", "-1"],
-    ["--update-delay-hours", "NaN"],
-    ["--update-delay-hours", "Infinity"],
-  ]) {
+  for (const [args, message] of [
+    [["--output"], "--output requires a value"],
+    [["--revision"], "--revision requires a value"],
+    [["--update-delay-hours"], "--update-delay-hours requires a value"],
+    [["--unknown"], "Unknown argument: --unknown"],
+    [["--unknown", "1"], "Unknown argument: --unknown"],
+    [
+      ["--update-delay-hours", "-1"],
+      "--update-delay-hours must be zero or greater",
+    ],
+    [
+      ["--update-delay-hours", "NaN"],
+      "--update-delay-hours must be zero or greater",
+    ],
+    [
+      ["--update-delay-hours", "Infinity"],
+      "--update-delay-hours must be zero or greater",
+    ],
+  ] as const) {
     test(`CLI rejects invalid arguments ${args.join(" ")}`, () => {
-      expect(() => parseBuildArguments(args)).toThrow();
+      expect(() => parseBuildArguments([...args])).toThrow(message);
     });
   }
   test("Git helper reports a real repository revision and rejects invalid repositories", async () => {
@@ -916,7 +965,9 @@ describe("build inputs and release metadata validation", () => {
       /^[a-f0-9]{7,}$/,
     );
     const empty = await makeTemporaryDirectory();
-    expect(() => runGit(["rev-parse", "HEAD"], empty)).toThrow();
+    expect(() => runGit(["rev-parse", "HEAD"], empty)).toThrow(
+      "Could not resolve deployment revision with git rev-parse HEAD",
+    );
   });
   for (const options of [
     { releasedAt: "invalid" },
@@ -1213,6 +1264,56 @@ describe("build output validation failures", () => {
         }),
       "invalid offline game manifest",
     ],
+    [
+      "a runtime without a file list",
+      (artifact) =>
+        rewriteManifest(artifact, (manifest) => {
+          delete manifest.runtime.files;
+        }),
+      "invalid offline game manifest",
+    ],
+    [
+      "a manifest without a runtime",
+      (artifact) =>
+        rewriteManifest(artifact, (manifest) => {
+          delete manifest.runtime;
+        }),
+      "invalid offline game manifest",
+    ],
+    [
+      "an empty bundled game download",
+      ({ paths }) =>
+        editFile(paths.versionJson, (json) =>
+          JSON.stringify({ ...JSON.parse(json), bundledGameBytes: 0 }),
+        ),
+      "invalid offline download size",
+    ],
+    [
+      "a release time that is not a string",
+      ({ paths }) =>
+        editFile(paths.versionJson, (json) =>
+          JSON.stringify({ ...JSON.parse(json), releasedAt: 0 }),
+        ),
+      "invalid offline download size",
+    ],
+    [
+      "a negative stability delay",
+      ({ paths }) =>
+        editFile(paths.versionJson, (json) =>
+          JSON.stringify({ ...JSON.parse(json), stabilityDelayMs: -1 }),
+        ),
+      "invalid offline download size",
+    ],
+    [
+      "a root file named like a release worker",
+      ({ root }) => writeFiles(root, { "asw.v1.js": "worker" }),
+      "files not named by their content: asw.v1.js",
+    ],
+    [
+      "a release worker with another extension",
+      ({ root }) => writeFiles(root, { "sw.v1.js.txt": "worker" }),
+      "files not named by their content: sw.v1.js.txt",
+    ],
   ];
   test("accepts catalogs without shared runtimes", async () => {
     const artifact = await makeValidArtifact();
@@ -1248,6 +1349,15 @@ describe("precache validation failures", () => {
         precacheWorker([precached("index", "index.html")]),
       ),
     );
+    // A site path with one leading slash names a file in the output.
+    await validatePrecacheIntegrity(
+      await makeWorkerOutput(
+        precacheWorker([
+          precached("index", "index.html"),
+          precached("{}", "/version.json"),
+        ]),
+      ),
+    );
   });
 
   const cases: [string, string | undefined, string][] = [
@@ -1278,6 +1388,29 @@ describe("precache validation failures", () => {
       "a worker that does not precache the index",
       precacheWorker([precached("{}", "version.json")]),
       "must precache index.html exactly once",
+    ],
+    [
+      "a protocol-relative entry",
+      precacheWorker([
+        precached("index", "index.html"),
+        precached("index", "//index.html"),
+      ]),
+      "escapes the build output: //index.html",
+    ],
+    [
+      "an entry for the output folder",
+      precacheWorker([precached("index", "index.html"), precached("", ".")]),
+      "escapes the build output: .",
+    ],
+    [
+      "a manifest line with code after it",
+      `${precacheWorker([precached("index", "index.html")]).trimEnd()}//x\n`,
+      "no integrity-protected precache entries",
+    ],
+    [
+      "a manifest in a comment",
+      `//${precacheWorker([precached("index", "index.html")])}`,
+      "no integrity-protected precache entries",
     ],
   ];
   for (const [label, worker, message] of cases)
@@ -1435,20 +1568,25 @@ describe("build helpers", () => {
       previousHtml,
     );
     await rm(output, { recursive: true });
+    // With no previous output, the error is the one from the staged folder.
     await expect(
       replaceOutput(join(root, "build", "missing"), output),
-    ).rejects.toThrow();
+    ).rejects.toThrow(join(root, "build", "missing"));
   });
 
   test("builds the version from the requested Git revision", async () => {
     const project = await makeTemporaryDirectory();
     const source = join(project, "site");
     await makeSource(source);
+    const log = spyOn(console, "log").mockImplementation(() => {});
     await build({
       sourceDir: source,
       outputDir: join(project, "dist"),
       installRuffle: async (jsDir) => writeFiles(jsDir, ruffleRuntime),
       generate: async (directory, version) => {
+        // The staging folder sits next to the output, under a hidden name.
+        expect(dirname(dirname(directory))).toBe(project);
+        expect(basename(dirname(directory))).toStartWith(".dist-build-");
         await writeFiles(directory, {
           "sw.js": precacheWorker([
             precached(
@@ -1468,6 +1606,10 @@ describe("build helpers", () => {
       await readFile(join(project, "dist", "version.json"), "utf8"),
     );
     expect(metadata.version).toBe(getDeploymentVersion("HEAD"));
+    expect(log).toHaveBeenCalledWith(
+      `Build completed successfully: ${join(project, "dist")}`,
+    );
+    log.mockRestore();
   });
 
   test("reports command-line build failures", () => {
@@ -1732,4 +1874,369 @@ test("even a symlink to a valid previous build is not replaced", async () => {
   );
   expect((await stat(output)).isDirectory()).toBe(true);
   expect(await Bun.file(join(target, "index.html")).exists()).toBe(true);
+});
+
+describe("build step details", () => {
+  const fileTime = new Date("2001-02-03T04:05:06.000Z");
+  const keepsTime = async (path: string) =>
+    expect((await stat(path)).mtime.getTime()).toBe(fileTime.getTime());
+
+  test("installs browser packages at their fixed paths with source times", async () => {
+    const root = await makeTemporaryDirectory();
+    await writeFiles(root, {
+      "fflate/umd/index.js": "fflate",
+      "js-dos/dist/js-dos.js": "player",
+      "js-dos/dist/js-dos.css": "css",
+      "js-dos/dist/emulators/emulators.js": "emulators",
+      "js-dos/dist/emulators/wdosbox.js": "box",
+      "js-dos/dist/emulators/wdosbox.wasm": "box-wasm",
+      "js-dos/dist/emulators/wlibzip.js": "zip",
+      "js-dos/dist/emulators/wlibzip.wasm": "zip-wasm",
+      "webtorrent/dist/webtorrent.min.js": "torrent",
+      ...Object.fromEntries(
+        Object.entries(ruffleRuntime).map(([name, value]) => [
+          `ruffle/${name}`,
+          value,
+        ]),
+      ),
+    });
+    for (const path of [
+      "fflate/umd/index.js",
+      "js-dos/dist/js-dos.js",
+      "webtorrent/dist/webtorrent.min.js",
+      "ruffle/ruffle.js",
+    ])
+      await utimes(join(root, path), fileTime, fileTime);
+    const output = join(root, "out");
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await installFflate(output, join(root, "fflate"));
+      await installJsDos(output, join(root, "js-dos"));
+      await installWebtorrent(output, join(root, "webtorrent"));
+      await installRuffle(join(output, "js"), join(root, "ruffle"));
+      expect(log.mock.calls).toEqual([
+        ["  - Installed js-dos"],
+        ["  - Installed WebTorrent"],
+        ["  - Installed 3 Ruffle runtime files"],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+    expect(await readFile(join(output, "vendor/fflate/index.js"), "utf8")).toBe(
+      "fflate",
+    );
+    await keepsTime(join(output, "vendor/fflate/index.js"));
+    await keepsTime(join(output, "vendor/js-dos/js-dos.js"));
+    await keepsTime(join(output, "vendor/webtorrent/webtorrent.min.js"));
+    await keepsTime(join(output, "js/ruffle.js"));
+  });
+
+  test("converts every TrueType font and rewrites each reference", async () => {
+    const root = await makeTemporaryDirectory();
+    const reference = (name: string) =>
+      `url("fonts/${name}.ttf") format("truetype")`;
+    const notes = `copy ${reference("tag")}`;
+    await writeFiles(root, {
+      "css/fonts/sub/nested.ttf": new Uint8Array([0, 1, 0, 0, 1]),
+      // Apple fonts start with the tag "true".
+      "css/fonts/tag.ttf": new Uint8Array([116, 114, 117, 101, 2]),
+      "css/fonts/other.otf": new Uint8Array([0, 1, 0, 0, 3]),
+      "css/fonts.css": `${reference("tag")} ${reference("tag")} ${reference("sub/nested")}`,
+      "css/notes.txt": notes,
+      "index.html": [
+        '<link href="css/fonts/sub/nested.ttf" type="font/ttf">',
+        '<link href="css/fonts/sub/nested.ttf" type="font/ttf">',
+      ].join("\n"),
+    });
+    // Bytes that are not UTF-8 show if a step rewrites the fonts as text.
+    const woff2 = new Uint8Array([0xff, 0xfe, 0x00]);
+    const converted = await compressFonts(
+      new BuildPaths(root),
+      async () => woff2,
+    );
+
+    expect(converted.toSorted()).toEqual(["sub/nested.ttf", "tag.ttf"]);
+    for (const name of ["sub/nested", "tag"])
+      expect(
+        new Uint8Array(await readFile(join(root, `css/fonts/${name}.woff2`))),
+      ).toEqual(woff2);
+    expect(await readdir(join(root, "css/fonts"))).toContain("other.otf");
+    expect(await readFile(join(root, "css/fonts.css"), "utf8")).toBe(
+      [
+        'url("fonts/tag.woff2") format("woff2")',
+        'url("fonts/tag.woff2") format("woff2")',
+        'url("fonts/sub/nested.woff2") format("woff2")',
+      ].join(" "),
+    );
+    expect(await readFile(join(root, "css/notes.txt"), "utf8")).toBe(notes);
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(
+      [
+        '<link href="css/fonts/sub/nested.woff2" type="font/woff2">',
+        '<link href="css/fonts/sub/nested.woff2" type="font/woff2">',
+      ].join("\n"),
+    );
+  });
+
+  test("inlines startup recovery and names each failed entry point step", async () => {
+    const root = await makeTemporaryDirectory();
+    await makeSource(root);
+    const paths = new BuildPaths(root);
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await prepareEntryPoints(paths, VERSION);
+      expect(log.mock.calls).toEqual([
+        [`  - Set deployment version to ${VERSION}`],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+    expect(await readFile(paths.html, "utf8")).toContain(
+      "<script>\nstartup recovery\n</script>",
+    );
+
+    for (const [file, from, message] of [
+      [
+        "js/main.js",
+        'const APP_VERSION = "old";',
+        "Could not update APP_VERSION in output js/main.js",
+      ],
+      [
+        "index.html",
+        '<script src="js/startup-recovery.js"></script>',
+        "Could not inline startup recovery in output index.html",
+      ],
+    ]) {
+      const broken = await makeTemporaryDirectory();
+      await makeSource(broken);
+      await editFile(join(broken, file), (content) =>
+        content.replace(from, ""),
+      );
+      await expect(
+        prepareEntryPoints(new BuildPaths(broken), VERSION),
+      ).rejects.toThrow(message);
+    }
+  });
+
+  test("leaves provenance files unscanned and reports the named files", async () => {
+    const root = await makeTemporaryDirectory();
+    const text = '"js/main.js"';
+    await writeFiles(root, {
+      "index.html": "<p>site</p>",
+      "js/main.js": "main",
+      "SOURCES.json": text,
+      "assets/SOURCES-icons.json": text,
+      // Only a name that ends in .json is a provenance file.
+      "assets/SOURCES.json.js": text,
+    });
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    let addressed: Awaited<ReturnType<typeof addressContent>>;
+    try {
+      addressed = await addressContent(new BuildPaths(root));
+      expect(log.mock.calls).toEqual([
+        [`  - Named ${addressed.files.size} files by their content`],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+    const content = (path: string) =>
+      readFile(join(root, addressed.files.get(path)!), "utf8");
+    const main = addressed.files.get("js/main.js")!;
+    expect(main).toMatch(/^js\/main\.[a-f0-9]{8}\.js$/);
+    expect(await content("SOURCES.json")).toBe(text);
+    expect(await content("assets/SOURCES-icons.json")).toBe(text);
+    expect(await content("assets/SOURCES.json.js")).toBe(`"${main}"`);
+  });
+
+  test("hashes shared runtime files by their path and bytes", async () => {
+    const root = await makeTemporaryDirectory();
+    await makeSource(root);
+    await addGeneratedRuntime(root);
+    const { manifestName } = await prepareSite(root);
+    const manifest = JSON.parse(
+      await readFile(join(root, manifestName), "utf8"),
+    );
+    const runtime = manifest.runtimes.scummvm;
+    const digest = createHash("sha256");
+    for (const { url } of runtime.files.toSorted(
+      (a: { url: string }, b: { url: string }) => (a.url < b.url ? -1 : 1),
+    )) {
+      digest.update(url);
+      digest.update(await readFile(join(root, url)));
+    }
+    expect(
+      runtime.files.some(({ url }: { url: string }) => url.includes("/data/")),
+    ).toBeTrue();
+    expect(runtime.revision).toBe(digest.digest("hex").slice(0, 16));
+  });
+
+  test("leaves out a shared runtime when one of its folders is missing", async () => {
+    const root = await makeTemporaryDirectory();
+    await makeSource(root);
+    await addGeneratedRuntime(root);
+    await rm(join(root, "iframe/scummvm"), { recursive: true });
+    const { manifestName } = await prepareSite(root);
+    const manifest = JSON.parse(
+      await readFile(join(root, manifestName), "utf8"),
+    );
+    expect(manifest.runtimes).toEqual({});
+  });
+
+  test("adds the Doom data next to other files in the game", async () => {
+    const root = await makeTemporaryDirectory();
+    await writeFiles(root, {
+      "iframe/doom/index.html": "../../dos/doom/doom.jsdos",
+      "iframe/doom/dos/readme.txt": "readme",
+      "dos/doom/doom.jsdos": "doom",
+    });
+    await prepareDoomPackage(new BuildPaths(root));
+    expect(await readdir(join(root, "iframe/doom/dos"))).toEqual(
+      expect.arrayContaining(["doom", "readme.txt"]),
+    );
+  });
+
+  test("describes only top-level game packages, in path order", async () => {
+    const root = await makeTemporaryDirectory();
+    await writeFiles(root, {
+      "swf/b.1111111111111111/main.swf": "b",
+      "iframe/a.2222222222222222/index.html": "a",
+    });
+    const games = await describeGamePackages(new BuildPaths(root), {
+      files: new Map(),
+      packages: new Map([
+        ["swf/b", "swf/b.1111111111111111"],
+        ["iframe/a", "iframe/a.2222222222222222"],
+        // Neither is a game: one is nested and one is a vendor package.
+        ["iframe/a/nested", "iframe/a/nested.3333333333333333"],
+        ["vendor/x", "vendor/x.4444444444444444"],
+      ]),
+    });
+    expect(Object.keys(games)).toEqual(["a", "b"]);
+    expect(games.a).toMatchObject({
+      revision: "2222222222222222",
+      root: "iframe/a.2222222222222222/",
+      type: "iframe",
+    });
+  });
+
+  test("names the page that has no versioned game script", async () => {
+    const root = await makeTemporaryDirectory();
+    await makeSource(root);
+    await addGeneratedRuntime(root);
+    await editFile(join(root, "capture.html"), (html) =>
+      html.replace('<script src="js/games.js"></script>', ""),
+    );
+    await expect(prepareSite(root)).rejects.toThrow(
+      "Could not inject versioned game roots into capture.html",
+    );
+  });
+
+  test("finds the offline script with or without defer", async () => {
+    const root = await makeTemporaryDirectory();
+    await makeSource(root);
+    await addGeneratedRuntime(root);
+    await editFile(join(root, "index.html"), (html) =>
+      html.replace(
+        '<script defer src="js/offline.js">',
+        '<script src="js/offline.js">',
+      ),
+    );
+    const { paths } = await prepareSite(root);
+    expect(await readFile(paths.html, "utf8")).toMatch(
+      /ASTRO_OFFLINE_MANIFEST_URL="offline-games\.[a-f0-9]{8}\.json";<\/script>\n {4}<script src="js\/offline\./,
+    );
+
+    const broken = await makeTemporaryDirectory();
+    await makeSource(broken);
+    await addGeneratedRuntime(broken);
+    await editFile(join(broken, "index.html"), (html) =>
+      html.replace('<script defer src="js/offline.js"></script>', ""),
+    );
+    await expect(prepareSite(broken)).rejects.toThrow(
+      "Could not inject the versioned offline game manifest",
+    );
+  });
+
+  test("skips links when it lists files to precache", async () => {
+    const root = await makeTemporaryDirectory();
+    await writeFiles(root, { "index.html": "index" });
+    await symlink(join(root, "index.html"), join(root, "link.js"));
+    expect(
+      (await createPrecacheManifest(root, "")).map(({ url }) => url),
+    ).toEqual(["index.html"]);
+  });
+});
+
+describe("build output validation details", () => {
+  test("accepts version keys in any order, a zero delay and outside links", async () => {
+    const artifact = await makeValidArtifact();
+    await editFile(artifact.paths.versionJson, (json) =>
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries({
+            ...JSON.parse(json),
+            stabilityDelayMs: 0,
+          }).reverse(),
+        ),
+      ),
+    );
+    await editFile(
+      artifact.paths.html,
+      (html) =>
+        `${html}\n<a href="https://example.com/a">a</a><a href="s3:bucket">b</a><a href="#top">c</a><a href="//cdn.example/x">d</a>`,
+    );
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await validateOutput(artifact.root);
+      expect(log.mock.calls).toEqual([["Build output validated successfully"]]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("names at most five files that are not named by their content", async () => {
+    const artifact = await makeValidArtifact();
+    for (let index = 1; index <= 6; index += 1)
+      await writeFiles(artifact.root, {
+        [`assets/xp/extra${index}.png`]: "extra",
+      });
+    const error = await validateOutput(artifact.root).catch(
+      (caught: Error) => caught,
+    );
+    const names = String((error as Error).message)
+      .replace("Build output has files not named by their content: ", "")
+      .split(", ");
+    expect(names).toHaveLength(5);
+    for (const name of names)
+      expect(name).toMatch(/^assets\/xp\/extra\d\.png$/);
+  });
+});
+
+describe("build command", () => {
+  test("builds with the parsed arguments", async () => {
+    const calls: unknown[] = [];
+    expect(
+      await runBuildCommand(["--revision", "abc1234"], async (options) => {
+        calls.push(options);
+      }),
+    ).toBe(0);
+    expect(calls).toEqual([parseBuildArguments(["--revision", "abc1234"])]);
+  });
+
+  test("prints the error and fails for bad arguments or a failed build", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await runBuildCommand(["--bogus"])).toBe(1);
+      expect(
+        await runBuildCommand([], async () => {
+          throw new Error("disk full");
+        }),
+      ).toBe(1);
+      expect(error.mock.calls).toEqual([
+        ["Unknown argument: --bogus"],
+        ["disk full"],
+      ]);
+    } finally {
+      error.mockRestore();
+    }
+  });
 });

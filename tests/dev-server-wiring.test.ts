@@ -131,6 +131,7 @@ describe("development server wiring", () => {
       "log",
       "Server running on http://127.0.0.1:1234/",
     ]);
+    expect(logs).toContainEqual(["log", "Watching source files for changes."]);
     const errorLogs = await quietly(async () => {
       const response = calls.serve.error(new Error("boom"));
       expect(response.status).toBe(500);

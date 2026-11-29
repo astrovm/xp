@@ -75,15 +75,15 @@ const plainText = (value: string): string =>
 
 export function parseSearchResults(html: string): CatalogSearchResult[] {
   const games: CatalogSearchResult[] = [];
-  const blocks = html.match(
+  for (const [block] of html.matchAll(
     /<div class="fp-search-result">[\s\S]*?(?=<div class="fp-search-result">|<\/div>\s*<\/div>\s*<div class="fp-search-navigation">|$)/g,
-  );
-  for (const block of blocks ?? []) {
-    const id = block.match(/\/view\?id=([0-9a-f-]{36})/i)?.[1];
+  )) {
+    // Stryker disable next-line StringLiteral: any fallback that is not a UUID skips the block, like no ID.
+    const id = block.match(/\/view\?id=([0-9a-f-]{36})/i)?.[1] ?? "";
     const title = block.match(
       /class="fp-search-result-title"[^>]*>([\s\S]*?)<\/a>/i,
     )?.[1];
-    if (!id || !title || !UUID_PATTERN.test(id)) continue;
+    if (!title || !UUID_PATTERN.test(id)) continue;
     const creator = block.match(
       /class="fp-search-result-creator"[^>]*>([\s\S]*?)<\/span>/i,
     )?.[1];
@@ -92,16 +92,14 @@ export function parseSearchResults(html: string): CatalogSearchResult[] {
         /class="fp-search-result-info"[^>]*>([\s\S]*?)<\/div>/i,
       )?.[1] ?? "",
     );
-    const [platformPart, tagPart = ""] = info.split(/\s+game\s+-\s+/i);
-    const tags = tagPart
-      .split(/\s+-\s+/)
-      .map((tag) => tag.trim())
-      .filter(Boolean);
+    // plainText leaves single spaces only, so the separators need no \s+.
+    const [platformPart, tagPart = ""] = info.split(/ game - /i);
+    const tags = tagPart.split(" - ").filter(Boolean);
     const uuid = id.toLowerCase();
     games.push({
       uuid,
       title: plainText(title),
-      developer: plainText(creator ?? "").replace(/^by\s+/i, ""),
+      developer: plainText(creator ?? "").replace(/^by /i, ""),
       platform: platformPart,
       tags,
       logoUrl: `/api/games/${uuid}/logo`,
@@ -113,6 +111,16 @@ export function parseSearchResults(html: string): CatalogSearchResult[] {
 
 const attribute = (html: string, name: string): string =>
   decodeHtml(html.match(new RegExp(`\\b${name}="([^"]*)"`, "i"))?.[1] ?? "");
+
+const isSafeGameZip = (url: string, uuid: string): boolean => {
+  const parsed = URL.parse(url);
+  return (
+    parsed?.origin === DOWNLOAD_ORIGIN &&
+    new RegExp(`^/gib-roms/Games/${uuid}-\\d+\\.zip$`, "i").test(
+      parsed.pathname,
+    )
+  );
+};
 
 const detailRows = (html: string): Map<string, string> => {
   const rows = new Map<string, string>();
@@ -138,29 +146,15 @@ export function parseGameDetails(
   const title = plainText(
     html.match(/<div class="header-large">([\s\S]*?)<\/div>/i)?.[1] ?? "",
   );
-  const tagsBlock =
-    html.match(
-      /<div class="field">Tags:<\/div>\s*<div class="value">([\s\S]*?)<\/div>/i,
-    )?.[1] ?? "";
-  const tags = [...tagsBlock.matchAll(/<li>([\s\S]*?)<\/li>/gi)].map((match) =>
-    plainText(match[1]),
-  );
+  const tags = [
+    ...(html
+      .match(
+        /<div class="field">Tags:<\/div>\s*<div class="value">([\s\S]*?)<\/div>/i,
+      )?.[1]
+      .matchAll(/<li>([\s\S]*?)<\/li>/gi) ?? []),
+  ].map((match) => plainText(match[1]));
   const normalizedUuid = uuid.toLowerCase();
-  const expectedZipPath = new RegExp(
-    `^/gib-roms/Games/${normalizedUuid}-\\d+\\.zip$`,
-    "i",
-  );
-  let hasSafeGameZip = false;
-  if (gameZipUrl) {
-    try {
-      const parsed = new URL(gameZipUrl);
-      hasSafeGameZip =
-        parsed.origin === DOWNLOAD_ORIGIN &&
-        expectedZipPath.test(parsed.pathname);
-    } catch {
-      hasSafeGameZip = false;
-    }
-  }
+  const hasSafeGameZip = isSafeGameZip(gameZipUrl, normalizedUuid);
   const platform = rows.get("Platform") ?? "";
   const library = rows.get("Library") ?? "";
   const status = rows.get("Status") ?? "";
@@ -171,7 +165,7 @@ export function parseGameDetails(
     platform.toLowerCase() === "flash" &&
     library.toLowerCase() === "games" &&
     status.toLowerCase() === "playable" &&
-    /(?:flash\s*player|flashplayer)/i.test(applicationPath) &&
+    /flash ?player/i.test(applicationPath) &&
     /\.swf(?:$|[?#])/i.test(launchCommand);
   const compatible = playableFlash && (hasSafeGameZip || hasSafeLegacyServer);
   const packageType = hasSafeGameZip
@@ -208,7 +202,7 @@ export function parseGameDetails(
 }
 
 export function legacyAssetUrl(archivePath: unknown): string {
-  const decoded = decodeURIComponent(String(archivePath ?? ""));
+  const decoded = decodeURIComponent(String(archivePath));
   if (
     decoded.length > 2048 ||
     !decoded.startsWith("content/") ||
@@ -227,6 +221,11 @@ export function legacyAssetUrl(archivePath: unknown): string {
   }
   return `${LEGACY_SERVER}/${parts.slice(1).map(encodeURIComponent).join("/")}`;
 }
+
+const legacyLaunchUrl = (launchCommand: string): string => {
+  const { hostname, pathname } = new URL(launchCommand);
+  return legacyAssetUrl(`content/${hostname}${pathname}`);
+};
 
 const json = (
   value: unknown,
@@ -348,7 +347,7 @@ export async function handleCatalogRequest(
   }
 
   const url = new URL(request.url);
-  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const path = url.pathname.replace(/\/+$/, "");
   if (path === "/api/games") {
     const query = (url.searchParams.get("q") ?? "").trim();
     if (!query || query.length > 100) {
@@ -394,17 +393,11 @@ export async function handleCatalogRequest(
       if (!details.compatible) {
         return json({ error: details.incompatibleReason }, 422);
       }
-      const launchUrl =
-        details.packageType === "legacy"
-          ? new URL(details.launchCommand)
-          : null;
       const upstreamUrl =
-        details.packageType === "gamezip"
-          ? details.gameZipUrl
-          : legacyAssetUrl(
-              `content/${launchUrl?.hostname}${launchUrl?.pathname}`,
-            );
-      const upstream = await fetcher(upstreamUrl as string, {
+        details.packageType === "legacy"
+          ? legacyLaunchUrl(details.launchCommand)
+          : (details.gameZipUrl as string);
+      const upstream = await fetcher(upstreamUrl, {
         headers: { "User-Agent": "Astro-XP-Catalog/1.0" },
       });
       if (!upstream.ok) {

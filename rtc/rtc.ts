@@ -12,9 +12,8 @@ interface IceServer {
 }
 
 const isIceServer = (value: unknown): value is IceServer => {
-  if (!value || typeof value !== "object") return false;
-  const server = value as Record<string, unknown>;
-  const urls = server.urls;
+  // A primitive has no urls, so only null and undefined need the ?.
+  const urls = (value as { urls?: unknown } | null | undefined)?.urls;
   return (
     typeof urls === "string" ||
     (Array.isArray(urls) && urls.every((url) => typeof url === "string"))
@@ -47,8 +46,8 @@ export async function handleRtcRequest(
     const regions = (await upstream.json()) as unknown;
     const iceServers = Array.isArray(regions)
       ? regions.flatMap((region) => {
-          if (!region || typeof region !== "object") return [];
-          const servers = (region as Record<string, unknown>).iceservers;
+          const servers = (region as { iceservers?: unknown } | null)
+            ?.iceservers;
           return Array.isArray(servers) ? servers.filter(isIceServer) : [];
         })
       : [];

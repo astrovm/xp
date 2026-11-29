@@ -1,10 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { validateIcons } from "../tools/validate-icons";
-import { validateJavaScript } from "../tools/validate-javascript";
+import { runIconValidation, validateIcons } from "../tools/validate-icons";
+import {
+  runJavaScriptValidation,
+  validateJavaScript,
+} from "../tools/validate-javascript";
 import { bunCommand } from "./helpers/coverage";
 const roots: string[] = [];
 afterEach(async () => {
@@ -119,4 +122,111 @@ test("the icon validation command fails with each error it finds", async () => {
   expect(result.stderr.toString()).toContain(
     "ERROR: broken: missing assets/icons/absent.png",
   );
+});
+
+async function iconSite(games: string, sources: object) {
+  const dir = await root();
+  await mkdir(join(dir, "js"));
+  await mkdir(join(dir, "assets/icons"), { recursive: true });
+  await writeFile(join(dir, "js/games.js"), games);
+  await writeFile(
+    join(dir, "assets/icons/SOURCES.json"),
+    JSON.stringify(sources),
+  );
+  return dir;
+}
+
+test("icon validation names every missing icon and needs both source fields", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const dir = await iconSite(
+    'window.FLASH_GAMES = { one: {}, two: {}, dated: {icon:"assets/icons/dated.png"} };',
+    {
+      dated: {
+        file: "dated.png",
+        sha256: createHash("sha256").update(png).digest("hex"),
+        source: "https://example.com/icon",
+      },
+    },
+  );
+  await writeFile(join(dir, "assets/icons/dated.png"), png);
+  expect(validateIcons(dir, true).errors).toEqual([
+    "dated: source URL and retrieval date are required",
+    "missing icons: one, two",
+  ]);
+});
+
+test("icon validation reports the catalog file in a script error", async () => {
+  const dir = await iconSite("throw new Error('broken catalog');", {});
+  expect(() => validateIcons(dir)).toThrow(
+    expect.objectContaining({
+      stack: expect.stringContaining(join(dir, "js", "games.js")),
+    }),
+  );
+});
+
+test("the icon validation command reads its flags and prints a result", async () => {
+  const dir = await iconSite("window.FLASH_GAMES = { fallback: {} };", {});
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(runIconValidation([`--site=${dir}`])).toBe(0);
+    expect(log.mock.calls).toEqual([
+      ["Validated 0 sourced icons; 1 games still use fallbacks."],
+    ]);
+    expect(runIconValidation(["--require-all", `--site=${dir}`])).toBe(1);
+    expect(error.mock.calls).toEqual([["ERROR: missing icons: fallback"]]);
+    expect(log).toHaveBeenCalledTimes(1);
+  } finally {
+    log.mockRestore();
+    error.mockRestore();
+  }
+});
+
+test("JavaScript validation reads plain JavaScript files only, in name order", async () => {
+  const dir = await root();
+  await mkdir(join(dir, "folder.js"));
+  await writeFile(join(dir, "ok.js"), "const answer = 42;");
+  expect(await validateJavaScript(dir)).toBe(1);
+
+  // JSX parses with Bun's default loader but is not browser JavaScript.
+  await writeFile(join(dir, "ok.js"), "const element = <div />;");
+  await expect(validateJavaScript(dir)).rejects.toThrow();
+
+  await writeFile(join(dir, "ok.js"), "const answer = 42;");
+  // Many broken files make a directory order that is not name order likely.
+  for (let index = 0; index < 20; index += 1)
+    await writeFile(
+      join(dir, `${String(index).padStart(2, "0")}.js`),
+      "const = ;",
+    );
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(validateJavaScript(dir)).rejects.toThrow();
+    expect(error.mock.calls).toEqual([["Invalid JavaScript in site/00.js"]]);
+  } finally {
+    error.mockRestore();
+  }
+});
+
+test("the JavaScript validation command checks site/ by default", async () => {
+  const site = join(import.meta.dir, "..", "site");
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    await runJavaScriptValidation();
+    expect(log.mock.calls).toEqual([
+      [`Validated ${await validateJavaScript(site)} browser JavaScript files.`],
+    ]);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("the icon validation command checks site/ without flags", () => {
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    expect(runIconValidation([])).toBe(0);
+    expect(log.mock.calls[0][0]).toStartWith("Validated ");
+  } finally {
+    log.mockRestore();
+  }
 });

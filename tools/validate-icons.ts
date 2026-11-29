@@ -22,7 +22,7 @@ export function validateIcons(
   const context = vm.createContext({
     window: {} as { FLASH_GAMES?: Record<string, Game> },
   });
-  vm.runInContext(readFileSync(gamesPath, "utf8"), context, {
+  vm.runInContext(readFileSync(gamesPath).toString(), context, {
     filename: gamesPath,
   });
   const games = (context.window.FLASH_GAMES ?? {}) as Record<string, Game>;
@@ -79,17 +79,19 @@ export function validateIcons(
   };
 }
 
-if (import.meta.main) {
-  // `--site=<directory>` validates another site tree instead of site/.
+/** The command line: `--site=<directory>` validates another site tree instead of site/. */
+export function runIconValidation(arguments_: string[]): number {
   const { errors, missing, validated } = validateIcons(
-    Bun.argv.find((argument) => argument.startsWith("--site="))?.slice(7),
-    Bun.argv.includes("--require-all"),
+    arguments_.find((argument) => argument.startsWith("--site="))?.slice(7),
+    arguments_.includes("--require-all"),
   );
-  if (errors.length) {
-    for (const error of errors) console.error(`ERROR: ${error}`);
-    process.exitCode = 1;
-  } else
-    console.log(
-      `Validated ${validated} sourced icons; ${missing.length} games still use fallbacks.`,
-    );
+  for (const error of errors) console.error(`ERROR: ${error}`);
+  if (errors.length) return 1;
+  console.log(
+    `Validated ${validated} sourced icons; ${missing.length} games still use fallbacks.`,
+  );
+  return 0;
 }
+
+// Stryker disable next-line all: only a subprocess runs the entry point, and Stryker turns mutants on only in the test process.
+if (import.meta.main) process.exitCode = runIconValidation(Bun.argv.slice(2));
