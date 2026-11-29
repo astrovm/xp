@@ -166,7 +166,7 @@ async function makeSource(root: string): Promise<void> {
 const RUFFLE_WASM = "ruffle_web_bg.QDRSAAAZ.wasm";
 const RUFFLE_MVP_WASM = "ruffle_web-wasm_mvp_bg.UMWKJ7EM.wasm";
 const ruffleRuntime = {
-  "ruffle.js": `load("${RUFFLE_WASM}", "${RUFFLE_MVP_WASM}")`,
+  "ruffle.js": `load("./${RUFFLE_WASM}", "./${RUFFLE_MVP_WASM}")`,
   [RUFFLE_WASM]: "wasm",
   [RUFFLE_MVP_WASM]: "mvp wasm",
 };
@@ -211,7 +211,7 @@ describe("npm runtime installation", () => {
     const source = join(root, "package");
     const jsDir = join(root, "js");
     await writeFiles(source, {
-      "ruffle.js": "ruffle",
+      "ruffle.js": `load("./${RUFFLE_WASM}")`,
       "ruffle.js.map": "map",
       [RUFFLE_WASM]: "wasm",
       "nested/ignored.js": "ignored",
@@ -229,10 +229,26 @@ describe("npm runtime installation", () => {
     const root = await makeTemporaryDirectory();
     const source = join(root, "package");
     await writeFiles(source, {
-      "ruffle.js": "ruffle",
+      "ruffle.js": `load("./unhashed.wasm")`,
       "unhashed.wasm": "wasm",
     });
     await expect(installRuffle(join(root, "js"), source)).rejects.toThrow(
+      "missing required runtime",
+    );
+    const oneMissing = join(root, "one-missing");
+    await writeFiles(oneMissing, {
+      "ruffle.js": ruffleRuntime["ruffle.js"],
+      [RUFFLE_WASM]: "wasm",
+    });
+    await expect(installRuffle(join(root, "js"), oneMissing)).rejects.toThrow(
+      "missing required runtime",
+    );
+    const noReference = join(root, "no-reference");
+    await writeFiles(noReference, {
+      "ruffle.js": "ruffle",
+      [RUFFLE_WASM]: "wasm",
+    });
+    await expect(installRuffle(join(root, "js"), noReference)).rejects.toThrow(
       "missing required runtime",
     );
     const noLoader = join(root, "no-loader");
@@ -1043,6 +1059,19 @@ describe("build output validation failures", () => {
       "no uniquely hashed shell worker",
     ],
     [
+      "a missing Ruffle WebAssembly module",
+      ({ root }) => unlink(join(root, "js", RUFFLE_MVP_WASM)),
+      "no Ruffle WebAssembly",
+    ],
+    [
+      "a missing Ruffle loader",
+      ({ paths }) =>
+        editFile(paths.html, (html) =>
+          html.replace(/<meta name="astro-ruffle-src"[^>]*>/, ""),
+        ),
+      "no versioned Ruffle loader",
+    ],
+    [
       "missing Ruffle WebAssembly modules",
       async ({ root }) => {
         for (const name of await readdir(join(root, "js")))
@@ -1656,7 +1685,7 @@ test("shared runtime revisions are stable and change with file bytes or chunk na
       await unlink(join(root, "js", RUFFLE_WASM));
       await writeFiles(join(root, "js"), {
         [renamed]: ruffleRuntime[RUFFLE_WASM],
-        "ruffle.js": `load("${renamed}", "${RUFFLE_MVP_WASM}")`,
+        "ruffle.js": `load("./${renamed}", "./${RUFFLE_MVP_WASM}")`,
       });
     }
     const { manifestName } = await prepareSite(root);
