@@ -292,9 +292,11 @@ export async function contentAddress(
             ? target
             : posix.relative(directory, target) +
               (target.endsWith("/") ? "/" : "");
-      // A ./ path points inside the file's folder, and renamed files and
-      // packages stay in their folder, so the new path does not leave it.
-      if (reference.dotSlash) replacement = `./${replacement}`;
+      // Keep a ./ path in ./ form, unless it leaves the file's folder, as in
+      // ./../util.js, where the new path starts with ../ instead.
+      if (reference.dotSlash && !replacement.startsWith("../")) {
+        replacement = `./${replacement}`;
+      }
       output += source.slice(cursor, reference.start) + replacement;
       cursor = reference.end;
     }

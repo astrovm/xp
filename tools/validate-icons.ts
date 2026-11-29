@@ -93,5 +93,5 @@ export function runIconValidation(arguments_: string[]): number {
   return 0;
 }
 
-// Stryker disable next-line all: only a subprocess runs the entry point, and Stryker turns mutants on only in the test process.
+// Stryker disable next-line all: only a subprocess runs the entry point, and Stryker records coverage only in the test process, so it marks these lines as not covered.
 if (import.meta.main) process.exitCode = runIconValidation(Bun.argv.slice(2));

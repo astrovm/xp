@@ -81,8 +81,9 @@ export function createDevelopmentLiveReload({
   return {
     close() {
       clearInterval(heartbeat);
-      // A closed client throws on the next send, and send then forgets it.
       for (const client of clients) client.close();
+      // A closed stream throws on a second close, so forget each one.
+      clients.clear();
     },
     reload() {
       send(`event: reload\ndata: ${Date.now()}\n\n`);
@@ -573,7 +574,7 @@ export async function runDevelopmentServerCommand(
   }
 }
 
-// Stryker disable all: only a subprocess runs the entry point, and Stryker turns mutants on only in the test process.
+// Stryker disable all: only a subprocess runs the entry point, and Stryker records coverage only in the test process, so it marks these lines as not covered.
 if (import.meta.main)
   process.exitCode = await runDevelopmentServerCommand(Bun.argv.slice(2));
 // Stryker restore all

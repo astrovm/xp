@@ -32,5 +32,5 @@ export async function runJavaScriptValidation(siteDirectory?: string) {
   );
 }
 
-// Stryker disable next-line all: only a subprocess runs the entry point, and Stryker turns mutants on only in the test process.
+// Stryker disable next-line all: only a subprocess runs the entry point, and Stryker records coverage only in the test process, so it marks these lines as not covered.
 if (import.meta.main) await runJavaScriptValidation();

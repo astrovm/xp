@@ -183,6 +183,21 @@ describe("contentAddress", () => {
     expect(result.packages.size).toBe(0);
   });
 
+  test("writes a ./ path that leaves its folder as ../", async () => {
+    const root = await site({
+      "index.html": '<script src="js/apps/main.js"></script>',
+      "js/apps/main.js": 'import "./../util.js";',
+      "js/util.js": "export const util = 1;",
+    });
+
+    const result = await address(root, { fixed: ["index.html"] });
+
+    const main = result.files.get("js/apps/main.js")!;
+    expect(await read(root, main)).toBe(
+      `import "../util.${fileHash("export const util = 1;")}.js";`,
+    );
+  });
+
   test("renames only the files whose content or dependencies changed", async () => {
     const files = {
       "index.html":

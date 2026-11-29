@@ -151,6 +151,13 @@ describe("development build synchronization", () => {
     }
   });
 
+  test("can close live reload twice", () => {
+    const liveReload = createDevelopmentLiveReload();
+    liveReload.response();
+    liveReload.close();
+    expect(() => liveReload.close()).not.toThrow();
+  });
+
   test("uses the project directory by default", async () => {
     expect(await computeSourceFingerprint()).toBe(
       await computeSourceFingerprint(projectRoot),

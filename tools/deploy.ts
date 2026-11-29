@@ -1153,8 +1153,7 @@ export async function build({
     await validatePrecacheIntegrity(stagingDir);
     await replaceOutput(stagingDir, resolvedOutput);
   } finally {
-    // mkdtemp made this folder, and no step removes it.
-    await rm(temporaryDirectory, { recursive: true });
+    await rm(temporaryDirectory, { recursive: true, force: true });
   }
   console.log(`Build completed successfully: ${resolvedOutput}`);
 }
@@ -1209,7 +1208,7 @@ export async function runBuildCommand(
   }
 }
 
-// Stryker disable all: only a subprocess runs the entry point, and Stryker turns mutants on only in the test process.
+// Stryker disable all: only a subprocess runs the entry point, and Stryker records coverage only in the test process, so it marks these lines as not covered.
 if (import.meta.main)
   process.exitCode = await runBuildCommand(Bun.argv.slice(2));
 // Stryker restore all
