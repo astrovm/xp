@@ -468,3 +468,375 @@ describe("catalog parsing edge cases", () => {
     ).toBe(400);
   });
 });
+
+describe("catalog search parsing details", () => {
+  const result = ({
+    id = uuid,
+    title = '<a class="fp-search-result-title" href="/view?id=ID">Title</a>',
+    rest = "",
+  }) => `<div class="fp-search-result">${title.replace("ID", id)}${rest}</div>`;
+
+  test("normalizes text, creators, platforms and tags", () => {
+    const [game] = parseSearchResults(
+      result({
+        title: `<a class="fp-search-result-title" href="/view?id=ID">Bike<br>Mania  &apos;&quot;Arena&quot;</a>`,
+        rest: `<span class="fp-search-result-creator" data-kind="author">Ruby Studio</span>
+<div class="fp-search-result-info" data-kind="info">Flash game - <span>Sports - Motor cross</span></div>`,
+      }),
+    );
+    expect(game).toEqual({
+      uuid,
+      title: `Bike Mania '"Arena"`,
+      developer: "Ruby Studio",
+      platform: "Flash",
+      tags: ["Sports", "Motor cross"],
+      logoUrl: `/api/games/${uuid}/logo`,
+      potentiallyCompatible: true,
+    });
+    expect(
+      parseSearchResults(
+        result({
+          rest: '<div class="fp-search-result-info">HTML5 game - Puzzle</div>',
+        }),
+      )[0].potentiallyCompatible,
+    ).toBeFalse();
+  });
+
+  test("skips results without a title or with a malformed ID", () => {
+    expect(
+      parseSearchResults(
+        [
+          result({ title: '<a href="/view?id=ID">No title class</a>' }),
+          result({ id: "-".repeat(36) }),
+        ].join(""),
+      ),
+    ).toEqual([]);
+  });
+
+  test("never reads markup after the list of results", () => {
+    const html = `<div class="results">
+  ${result({})}
+  </div>
+  <div class="fp-search-navigation"><span class="fp-search-result-creator">by Page Footer</span></div>`;
+    expect(parseSearchResults(html)[0].developer).toBe("");
+  });
+});
+
+describe("catalog game details", () => {
+  const zip = `https://download.unstable.life/gib-roms/Games/${uuid}-1651457108151.zip`;
+  const legacyServer =
+    "https://infinity.unstable.life/Flashpoint/Legacy/htdocs";
+  const page = ({
+    zipUrl = zip,
+    legacy = legacyServer,
+    launch = "http://localflash/bike/game.swf",
+    library = "Games",
+    platform = "Flash",
+    status = "Playable",
+    application = "FPSoftware\\Flash\\Flash Player.exe",
+    extra = "",
+  } = {}) => `
+<div class="header-large">Bike Mania Arena</div>
+<div DATA-GAME-ZIP="${zipUrl}" data-legacy-server="${legacy}" data-launch-command="${launch}"></div>
+<div class="row">
+  <div class="field">Developer:</div>
+  <div class="value">Flash Games 247</div>
+</div>
+<div class="row"><div class="field">Source:</div><div class="value">https://games.example/bike</div></div>
+<div class="row"><div class="field">Library:</div><div class="value">${library}</div></div>
+<div class="row"><div class="field">Platform:</div><div class="value">${platform}</div></div>
+<div class="row"><div class="field">Status:</div><div class="value">${status}</div></div>
+<div class="row">
+  <div class="field">Tags:</div>
+  <div class="value">
+    <ul><li>Motor cross</li><li>Racing</li></ul>
+  </div>
+</div>
+<div class="row"><div class="field">Application Path:</div><div class="value">${application}</div></div>
+${extra}`;
+  const details = (html: string, id = uuid) =>
+    parseGameDetails(html, "https://xp.example", id);
+
+  test("reads every field of a full page", () => {
+    expect(details(page(), uuid.toUpperCase())).toEqual({
+      uuid,
+      title: "Bike Mania Arena",
+      developer: "Flash Games 247",
+      sourceUrl: "https://games.example/bike",
+      library: "Games",
+      platform: "Flash",
+      status: "Playable",
+      applicationPath: "FPSoftware\\Flash\\Flash Player.exe",
+      launchCommand: "http://localflash/bike/game.swf",
+      tags: ["Motor cross", "Racing"],
+      logoUrl: `https://xp.example/api/games/${uuid}/logo`,
+      downloadUrl: `https://xp.example/api/games/${uuid}/download`,
+      packageType: "gamezip",
+      legacyFallback: true,
+      compatible: true,
+      incompatibleReason: null,
+      upstreamUrl: `https://flashpointarchive.org/view?id=${uuid}`,
+      gameZipUrl: zip,
+      legacyServerUrl: legacyServer,
+    });
+  });
+
+  test("fills missing fields with empty values", () => {
+    expect(details("")).toMatchObject({
+      developer: "",
+      sourceUrl: "",
+      launchCommand: "",
+      tags: [],
+      incompatibleReason: "This entry is not a playable Flash game.",
+    });
+  });
+
+  test("keeps colons that do not end a field label", () => {
+    expect(
+      details(
+        '<div class="row"><div class="field">:Platform</div><div class="value">Flash</div></div>',
+      ).platform,
+    ).toBe("");
+  });
+
+  test("rejects IDs with extra characters", () => {
+    for (const id of [`0${uuid}`, `${uuid}0`])
+      expect(() => details(page(), id)).toThrow("Invalid game UUID");
+  });
+
+  test("accepts only Flash games from the games library that play", () => {
+    for (const html of [
+      page({ library: "Theatre" }),
+      page({ status: "Not Working" }),
+      page({ application: "FPSoftware\\Java\\java.exe" }),
+      page({ launch: "http://localflash/bike/game.swfx" }),
+    ])
+      expect(details(html).incompatibleReason).toBe(
+        "This entry is not a playable Flash game.",
+      );
+    for (const html of [
+      page({ application: "FPSoftware\\flashplayer.exe" }),
+      page({ launch: "http://localflash/bike/game.swf?level=2" }),
+      page({ launch: "http://localflash/bike/game.swf#start" }),
+    ])
+      expect(details(html).compatible).toBeTrue();
+  });
+
+  test("checks the origin and path of GameZIP URLs", () => {
+    const upper = zip.replace(uuid, uuid.toUpperCase());
+    expect(details(page({ zipUrl: upper })).gameZipUrl).toBe(upper);
+    for (const zipUrl of [
+      zip.replace(
+        "https://download.unstable.life",
+        "https://untrusted.example",
+      ),
+      "not a url",
+    ]) {
+      const result = details(page({ zipUrl, legacy: "" }));
+      expect(result.gameZipUrl).toBeNull();
+      expect(result.compatible).toBe(false);
+      expect(result.incompatibleReason).toBe(
+        "This entry does not have supported Flashpoint game data.",
+      );
+    }
+  });
+
+  test("accepts the Legacy server with trailing slashes", () => {
+    expect(
+      details(page({ zipUrl: "", legacy: `${legacyServer}//` })),
+    ).toMatchObject({ packageType: "legacy", legacyServerUrl: legacyServer });
+  });
+
+  test("limits Legacy paths to content/ and 2048 characters", () => {
+    const path = (length: number) =>
+      `content/host/${"a".repeat(length - "content/host/".length)}`;
+    expect(legacyAssetUrl(path(2048))).toEndWith("a".repeat(2035));
+    for (const invalid of [path(2049), "other/host/file"])
+      expect(() => legacyAssetUrl(invalid)).toThrow(
+        "Invalid Legacy asset path.",
+      );
+  });
+});
+
+describe("catalog responses", () => {
+  const zip = `https://download.unstable.life/gib-roms/Games/${uuid}-1651457108151.zip`;
+  const legacyHtml = detailsHtml.replace(
+    /data-game-zip="[^"]+"/,
+    'data-game-zip=""',
+  );
+  type Call = [string, RequestInit | undefined];
+  const handle = async (
+    path: string,
+    upstream: (url: string) => Response | Promise<Response>,
+    method = "GET",
+  ) => {
+    const calls: Call[] = [];
+    const response = await handleCatalogRequest(
+      new Request(`https://xp.example${path}`, { method }),
+      async (input, init) => {
+        calls.push([String(input), init]);
+        return upstream(String(input));
+      },
+    );
+    return { calls, response };
+  };
+  const userAgent = { headers: { "User-Agent": "Astro-XP-Catalog/1.0" } };
+  const page = (html: string) => (url: string) =>
+    url.includes("?id=") ? new Response(html) : new Response("bytes");
+
+  test("search trims the query and sends it to Flashpoint", async () => {
+    const { calls, response } = await handle(
+      "/api/games//?q=%20bike%20mania%20",
+      () => new Response(searchHtml),
+    );
+    expect(calls).toEqual([
+      ["https://flashpointarchive.org/search?query=bike+mania", userAgent],
+    ]);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=900");
+    expect(response.headers.get("content-type")).toBe(
+      "application/json; charset=utf-8",
+    );
+  });
+
+  test("search accepts 1 to 100 characters after trimming", async () => {
+    expect(
+      (await handle(`/api/games?q=${"a".repeat(100)}`, () => new Response("")))
+        .response.status,
+    ).toBe(200);
+    for (const query of ["%20%20", "a".repeat(101)]) {
+      const { calls, response } = await handle(
+        `/api/games?q=${query}`,
+        () => new Response(""),
+      );
+      expect(calls).toEqual([]);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: "Enter a search between 1 and 100 characters.",
+      });
+    }
+  });
+
+  test("explains rejected methods, routes and games", async () => {
+    const options = await handle("/api/games", page(""), "OPTIONS");
+    expect(options.response.headers.get("access-control-allow-headers")).toBe(
+      "Content-Type",
+    );
+    expect(options.response.headers.get("access-control-allow-origin")).toBe(
+      "*",
+    );
+    const post = await handle("/api/games", page(""), "POST");
+    expect(await post.response.json()).toEqual({
+      error: "Method not allowed.",
+    });
+    for (const path of [
+      `/x/api/games/${uuid}`,
+      `/api/games/${uuid}/other`,
+      "/",
+    ]) {
+      const { calls, response } = await handle(path, page(detailsHtml));
+      expect(calls).toEqual([]);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "Not found." });
+    }
+    const incompatible = await handle(
+      `/api/games/${uuid}/download`,
+      page(detailsHtml.replace(">Flash<", ">Java<")),
+    );
+    expect(await incompatible.response.json()).toEqual({
+      error: "This entry is not a playable Flash game.",
+    });
+    const noAssets = await handle(
+      `/api/games/${uuid}/asset?path=content/localflash/a.swf`,
+      page(detailsHtml.replace(">Flash<", ">Java<")),
+    );
+    expect(await noAssets.response.json()).toEqual({
+      error: "Legacy assets are not available for this game.",
+    });
+  });
+
+  test("asks the player and image servers by game ID", async () => {
+    const details = await handle(`/api/games/${uuid}`, page(detailsHtml));
+    expect(details.calls).toEqual([
+      [`https://ooooooooo.ooo/?id=${uuid}`, userAgent],
+    ]);
+    const logo = await handle(`/api/games/${uuid}/logo`, page(detailsHtml));
+    expect(logo.calls[0][0]).toBe(
+      `https://infinity.unstable.life/images/Logos/a2/fb/${uuid}.png?type=jpg`,
+    );
+    expect(logo.response.headers.get("etag")).toBeNull();
+    expect(logo.response.headers.get("last-modified")).toBeNull();
+  });
+
+  test("GameZIP downloads fetch the ZIP and have no size limit", async () => {
+    const { calls, response } = await handle(
+      `/api/games/${uuid}/download`,
+      (url) =>
+        url.includes("?id=")
+          ? new Response(
+              detailsHtml.replace(
+                /data-launch-command="[^"]+"/,
+                'data-launch-command="game.swf"',
+              ),
+            )
+          : new Response("zip", {
+              headers: { "content-length": String(1024 ** 3) },
+            }),
+    );
+    expect(calls.at(-1)).toEqual([zip, userAgent]);
+    expect(response.status).toBe(200);
+  });
+
+  test("Legacy downloads fetch the launch file", async () => {
+    const { calls } = await handle(
+      `/api/games/${uuid}/download`,
+      page(legacyHtml),
+    );
+    expect(calls.at(-1)).toEqual([
+      "https://infinity.unstable.life/Flashpoint/Legacy/htdocs/localflash/bikemaniaarena1/bike-mania-arena-1.swf",
+      userAgent,
+    ]);
+  });
+
+  test("Legacy assets with a length are plain bytes up to 64 MiB", async () => {
+    const { calls, response } = await handle(
+      `/api/games/${uuid}/asset?path=content/localflash/page.html`,
+      (url) =>
+        url.includes("?id=")
+          ? new Response(legacyHtml)
+          : new Response("<script></script>", {
+              headers: {
+                "content-length": String(64 * 1024 * 1024),
+                "content-type": "text/html",
+              },
+            }),
+    );
+    expect(calls.at(-1)?.[1]).toEqual(userAgent);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(
+      "application/octet-stream",
+    );
+  });
+
+  test("Legacy assets without a length stream up to 64 MiB", async () => {
+    const chunk = new Uint8Array(16 * 1024 * 1024);
+    let sent = 0;
+    const { response } = await handle(
+      `/api/games/${uuid}/asset?path=content/localflash/big.bin`,
+      (url) =>
+        url.includes("?id=")
+          ? new Response(legacyHtml)
+          : new Response(
+              new ReadableStream({
+                pull(controller) {
+                  controller.enqueue(chunk);
+                  sent += 1;
+                  if (sent === 4) controller.close();
+                },
+              }),
+            ),
+    );
+    expect((await response.arrayBuffer()).byteLength).toBe(64 * 1024 * 1024);
+  });
+});

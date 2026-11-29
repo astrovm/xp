@@ -27,7 +27,7 @@ export interface ContentAddressOptions {
   /** Text files that are shipped but never scanned for references. */
   unscanned?: (path: string) => boolean;
   /** Absolute origins whose paths mean the site root. */
-  origins?: string[];
+  origins: string[];
 }
 
 export interface ContentAddressResult {
@@ -75,7 +75,8 @@ export const hashedFileName = (path: string, hash: string) => {
 const extension = (path: string) => {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot).toLowerCase() : "";
+  // A dotfile such as .env has no extension.
+  return name.slice(dot > 0 ? dot : name.length).toLowerCase();
 };
 
 const directoryOf = (path: string) => {
@@ -107,26 +108,27 @@ export function findReferences(
   source: string,
   file: string,
   exists: (path: string) => boolean,
-  origins: string[] = [],
+  origins: string[],
 ): Reference[] {
   const directory = directoryOf(file);
   const fileRelativeFirst = [".html", ".css"].includes(extension(file));
   const references: Reference[] = [];
   const resolve = (token: string, base: string) => {
+    // A token ends in a name or a slash, so it never normalizes to "..".
     const joined = posix.normalize(base ? `${base}/${token}` : token);
-    return joined === ".." || joined.startsWith("../") ? null : joined;
+    return joined.startsWith("../") ? null : joined;
   };
-  const add = (start: number, token: string, absolute: boolean) => {
+  const add = (start: number, token: string) => {
     const fileRelative = [resolve(token, directory), "relative"] as const;
     const rootRelative = [resolve(token, ""), "root"] as const;
-    const candidates =
-      absolute || token.startsWith("/")
-        ? [[resolve(token.replace(/^\/+/, ""), ""), "absolute"] as const]
-        : token.startsWith("./") || token.startsWith("../")
-          ? [fileRelative]
-          : fileRelativeFirst
-            ? [fileRelative, rootRelative]
-            : [rootRelative, fileRelative];
+    // A ../ token needs no case of its own: from the root it resolves above it.
+    const candidates = token.startsWith("/")
+      ? [[resolve(token.replace(/^\/+/, ""), ""), "absolute"] as const]
+      : token.startsWith("./")
+        ? [fileRelative]
+        : fileRelativeFirst
+          ? [fileRelative, rootRelative]
+          : [rootRelative, fileRelative];
     for (const [target, form] of candidates) {
       if (target === null || !exists(target)) continue;
       references.push({
@@ -146,11 +148,11 @@ export function findReferences(
     );
     // A path inside such a URL follows "/", so PATH_TOKEN never sees it.
     for (const match of source.matchAll(pattern)) {
-      add(match.index + origin.length, match[1], true);
+      add(match.index + origin.length, match[1]);
     }
   }
   for (const match of source.matchAll(PATH_TOKEN)) {
-    add(match.index, match[0], false);
+    add(match.index, match[0]);
   }
   return references.sort((a, b) => a.start - b.start);
 }
@@ -160,9 +162,9 @@ export async function contentAddress(
   {
     fixed,
     packages,
-    namedByContent = () => false,
-    unscanned = () => false,
-    origins = [],
+    namedByContent,
+    unscanned,
+    origins,
   }: ContentAddressOptions,
 ): Promise<ContentAddressResult> {
   const files = await listFiles(root);
@@ -198,7 +200,7 @@ export async function contentAddress(
         files: [],
         package: owner,
         renamed:
-          Boolean(owner) || (!fixed.includes(path) && !namedByContent(path)),
+          Boolean(owner) || (!fixed.includes(path) && !namedByContent?.(path)),
       });
     }
     units.get(id)!.files.push(path);
@@ -217,7 +219,7 @@ export async function contentAddress(
   const edges = new Map<Unit, Set<Unit>>();
   for (const unit of units.values()) edges.set(unit, new Set());
   for (const path of files) {
-    if (!TEXT_EXTENSIONS.has(extension(path)) || unscanned(path)) continue;
+    if (!TEXT_EXTENSIONS.has(extension(path)) || unscanned?.(path)) continue;
     const source = await readFile(join(root, path), "utf8");
     contents.set(path, source);
     const unit = unitOf.get(path)!;
@@ -237,6 +239,7 @@ export async function contentAddress(
   const components: Unit[][] = [];
   const index = new Map<Unit, number>();
   const low = new Map<Unit, number>();
+  // Stryker disable next-line ArrayDeclaration: an entry below the first unit is never popped, as each pop stops at the unit that pushed first.
   const stack: Unit[] = [];
   const onStack = new Set<Unit>();
   const connect = (unit: Unit) => {
@@ -289,6 +292,8 @@ export async function contentAddress(
             ? target
             : posix.relative(directory, target) +
               (target.endsWith("/") ? "/" : "");
+      // Keep a ./ path in ./ form, unless it leaves the file's folder, as in
+      // ./../util.js, where the new path starts with ../ instead.
       if (reference.dotSlash && !replacement.startsWith("../")) {
         replacement = `./${replacement}`;
       }
@@ -297,10 +302,12 @@ export async function contentAddress(
     }
     return output + source.slice(cursor);
   };
+  // Unchanged files hash their bytes on disk, which keep invalid UTF-8. Only
+  // text files have a draft, and encode() is never reached without one.
   const bytes = async (path: string, text: string | undefined) =>
-    text !== undefined && text !== contents.get(path)
-      ? Buffer.from(text)
-      : readFile(join(root, path));
+    text === contents.get(path)
+      ? readFile(join(root, path))
+      : new TextEncoder().encode(text);
 
   for (const component of components) {
     const members = new Set(component);
@@ -347,8 +354,9 @@ export async function contentAddress(
     for (const unit of component) {
       for (const path of unit.files) {
         if (!contents.has(path)) continue;
-        const text =
-          component.length > 1 ? rewrite(path, new Set()) : draft.get(path)!;
+        // References to the unit itself were dropped, so outside a cycle this
+        // matches the draft.
+        const text = rewrite(path, new Set());
         if (text !== contents.get(path))
           await writeFile(join(root, path), text);
       }

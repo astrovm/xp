@@ -29,6 +29,8 @@ describe("old domain", () => {
       "text/html; charset=utf-8",
     );
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(response.headers.get("Content-Security-Policy")).toContain(
       "frame-src https://xp.4st.li; frame-ancestors 'none'",
     );
@@ -77,6 +79,7 @@ describe("old domain", () => {
       expect(response.headers.get("Content-Type")).toBe(
         "text/javascript; charset=utf-8",
       );
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
       expect(await response.text()).toBe(RETIRED_SERVICE_WORKER);
     }
     for (const path of ["/js/sw.js", "/sw.json", "/swap.js"]) {
@@ -146,5 +149,8 @@ describe("new domain", () => {
     const html = await response.text();
     expect(html).toContain(moveScript);
     expect(html).toContain('sourceOrigin: "https://flash.4st.li"');
+    expect(html).toContain(
+      '<p role="status">Moving your files to xp.4st.li…</p>',
+    );
   });
 });

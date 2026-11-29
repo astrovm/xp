@@ -76,12 +76,13 @@ export function createDevelopmentLiveReload({
     }
   };
   const heartbeat = setInterval(() => send(": heartbeat\n\n"), heartbeatMs);
-  heartbeat.unref?.();
+  heartbeat.unref();
 
   return {
     close() {
       clearInterval(heartbeat);
       for (const client of clients) client.close();
+      // A closed stream throws on a second close, so forget each one.
       clients.clear();
     },
     reload() {
@@ -191,32 +192,28 @@ export async function computeSourceFingerprint(
   const digest = createHash("sha256");
   digest.update(tracked);
   digest.update(changes);
-  for (const relativePath of Buffer.from(untracked)
-    .toString("utf8")
+  // Git lists the untracked paths in a fixed order.
+  for (const relativePath of new TextDecoder()
+    .decode(untracked)
     .split("\0")
-    .filter(Boolean)
-    .sort()) {
+    .filter(Boolean)) {
     digest.update(relativePath);
     digest.update(await readFile(join(projectDir, relativePath)));
   }
   return digest.digest("hex");
 }
 
-async function readBuildState(
-  outputDir: string,
-): Promise<DevBuildState | null> {
-  try {
-    const state = JSON.parse(
-      await readFile(join(outputDir, DEV_BUILD_STATE), "utf8"),
-    ) as Partial<DevBuildState>;
-    return state.schema === 2 &&
-      typeof state.fingerprint === "string" &&
-      typeof state.generatedAt === "string"
-      ? (state as DevBuildState)
-      : null;
-  } catch {
-    return null;
-  }
+// Returns the fingerprint of a valid build state. The caller compares it with
+// a string, so a fingerprint of another type never matches.
+async function readBuildFingerprint(outputDir: string): Promise<unknown> {
+  const state = await Bun.file(join(outputDir, DEV_BUILD_STATE))
+    .text()
+    .then((text) => JSON.parse(text) as Partial<DevBuildState> | null)
+    // A missing or broken state file means that the build is stale.
+    .catch(() => undefined);
+  return state?.schema === 2 && typeof state.generatedAt === "string"
+    ? state.fingerprint
+    : undefined;
 }
 
 export async function ensureDevelopmentBuild({
@@ -228,12 +225,12 @@ export async function ensureDevelopmentBuild({
   version,
 }: EnsureDevelopmentBuildOptions): Promise<EnsureDevelopmentBuildResult> {
   const resolvedOutput = resolve(outputDir);
-  const [sourceFingerprint, previousState] = await Promise.all([
+  const [sourceFingerprint, previousFingerprint] = await Promise.all([
     fingerprint(),
-    readBuildState(resolvedOutput),
+    readBuildFingerprint(resolvedOutput),
   ]);
   const hasIndex = await Bun.file(join(resolvedOutput, "index.html")).exists();
-  if (!force && hasIndex && previousState?.fingerprint === sourceFingerprint) {
+  if (!force && hasIndex && previousFingerprint === sourceFingerprint) {
     console.log("Development build is already in sync.");
     return { rebuilt: false };
   }
@@ -287,6 +284,13 @@ function noCacheHeaders(extra: HeadersInit = {}): Headers {
   return headers;
 }
 
+function notFound(): Response {
+  return new Response("Not found.", {
+    status: 404,
+    headers: noCacheHeaders(),
+  });
+}
+
 async function staticResponse(
   request: Request,
   directory: string,
@@ -310,27 +314,12 @@ async function staticResponse(
   }
   const root = resolve(directory);
   let path = resolve(root, `.${pathname}`);
-  if (path !== root && !path.startsWith(`${root}${sep}`)) {
-    return new Response("Not found.", {
-      status: 404,
-      headers: noCacheHeaders(),
-    });
-  }
-  try {
-    if ((await stat(path)).isDirectory()) path = join(path, "index.html");
-  } catch {
-    return new Response("Not found.", {
-      status: 404,
-      headers: noCacheHeaders(),
-    });
-  }
+  if (path !== root && !path.startsWith(`${root}${sep}`)) return notFound();
+  // A missing path gives no stats, and the file check below rejects it.
+  const info = await stat(path).catch(() => undefined);
+  if (info?.isDirectory()) path = join(path, "index.html");
   const file = Bun.file(path);
-  if (!(await file.exists())) {
-    return new Response("Not found.", {
-      status: 404,
-      headers: noCacheHeaders(),
-    });
-  }
+  if (!(await file.exists())) return notFound();
   const injectClient = development && file.type.startsWith("text/html");
   const body = injectClient
     ? (await file.text()).replace("</body>", `${DEV_CLIENT}\n  </body>`)
@@ -569,11 +558,23 @@ export async function startDevelopmentServer(
   return { server, liveReload };
 }
 
-if (import.meta.main) {
+// Runs the command line and returns the process exit code.
+export async function runDevelopmentServerCommand(
+  arguments_: string[],
+  start: (
+    arguments_: ServerArguments,
+  ) => Promise<unknown> = startDevelopmentServer,
+): Promise<number> {
   try {
-    await startDevelopmentServer(parseServerArguments(Bun.argv.slice(2)));
+    await start(parseServerArguments(arguments_));
+    return 0;
   } catch (error) {
     console.error((error as Error).message);
-    process.exitCode = 1;
+    return 1;
   }
 }
+
+// Stryker disable all: only a subprocess runs the entry point, and Stryker records coverage only in the test process, so it marks these lines as not covered.
+if (import.meta.main)
+  process.exitCode = await runDevelopmentServerCommand(Bun.argv.slice(2));
+// Stryker restore all

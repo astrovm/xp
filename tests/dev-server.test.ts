@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
-  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -21,10 +21,43 @@ import {
   ensureDevelopmentBuild,
   watchDevelopmentBuild,
   parseServerArguments,
+  runDevelopmentServerCommand,
 } from "../tools/dev-server";
 import { bunCommand } from "./helpers/coverage";
 
 const temporaryDirectories: string[] = [];
+const projectRoot = join(import.meta.dir, "..");
+
+// Runs Git without user hooks or signing, so a fixture commit always works.
+function git(project: string, ...arguments_: string[]) {
+  const result = Bun.spawnSync(
+    [
+      "git",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      ...arguments_,
+    ],
+    { cwd: project, stderr: "pipe", stdout: "pipe" },
+  );
+  if (!result.success) throw new Error(result.stderr.toString());
+}
+
+// Reads one chunk, or returns "silence" when no chunk arrives in time.
+async function nextChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  waitMs = 40,
+): Promise<string> {
+  return Promise.race([
+    reader.read().then(({ value }) => new TextDecoder().decode(value)),
+    Bun.sleep(waitMs).then(() => "silence"),
+  ]);
+}
 
 async function makeTemporaryDirectory(): Promise<string> {
   const path = await mkdtemp(join(tmpdir(), "astro-xp-dev-server-test-"));
@@ -59,31 +92,76 @@ describe("development build synchronization", () => {
     await writeFile(join(project, "precache-config.ts"), "config");
     await writeFile(join(project, "package.json"), "{}");
     await writeFile(join(project, "bun.lock"), "lock");
-    Bun.spawnSync(["git", "init"], { cwd: project });
-    Bun.spawnSync(["git", "add", "."], { cwd: project });
-    Bun.spawnSync(
-      [
-        "git",
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.com",
-        "commit",
-        "-m",
-        "fixture",
-      ],
-      { cwd: project },
-    );
+    await writeFile(join(project, ".gitignore"), "site/ignored.js\n");
+    git(project, "init", "-q");
+    git(project, "add", ".");
+    git(project, "commit", "-q", "-m", "test: fixture");
 
     const initial = await computeSourceFingerprint(project);
     await writeFile(join(project, "README.md"), "ignored");
     expect(await computeSourceFingerprint(project)).toBe(initial);
+    // Only Git knows this file is ignored, so the fallback would see it.
+    await writeFile(join(project, "site", "ignored.js"), "ignored");
+    expect(await computeSourceFingerprint(project)).toBe(initial);
     await writeFile(join(project, "site", "new.js"), "untracked");
     const untracked = await computeSourceFingerprint(project);
     expect(untracked).not.toBe(initial);
+    await writeFile(join(project, "site", "new.js"), "changed");
+    expect(await computeSourceFingerprint(project)).not.toBe(untracked);
     await rm(join(project, "site", "new.js"));
+    await writeFile(join(project, "site", "other.js"), "untracked");
+    expect(await computeSourceFingerprint(project)).not.toBe(untracked);
+    await rm(join(project, "site", "other.js"));
+    expect(await computeSourceFingerprint(project)).toBe(initial);
+
     await writeFile(join(project, "site", "index.html"), "two");
-    expect(await computeSourceFingerprint(project)).not.toBe(initial);
+    const changed = await computeSourceFingerprint(project);
+    expect(changed).not.toBe(initial);
+    git(project, "add", "site/index.html");
+    const staged = await computeSourceFingerprint(project);
+    expect(staged).not.toBe(changed);
+    git(project, "commit", "-q", "-m", "test: change");
+    const committed = await computeSourceFingerprint(project);
+    expect([initial, changed, staged]).not.toContain(committed);
+  });
+
+  test("uses the filesystem when the repository has no commit", async () => {
+    const project = await makeTemporaryDirectory();
+    await mkdir(join(project, "site"));
+    await writeFile(join(project, "site", "index.html"), "one");
+    git(project, "init", "-q");
+    git(project, "add", ".");
+    // Without HEAD only the diff fails, and that alone must select the fallback.
+    const withoutHead = await computeSourceFingerprint(project);
+    await rm(join(project, ".git"), { force: true, recursive: true });
+    expect(withoutHead).toBe(await computeSourceFingerprint(project));
+  });
+
+  test("does not keep the process alive for live reload heartbeats", () => {
+    const setTimer = spyOn(globalThis, "setInterval");
+    try {
+      const liveReload = createDevelopmentLiveReload();
+      const timer = setTimer.mock.results[0]?.value as ReturnType<
+        typeof setInterval
+      >;
+      expect(timer.hasRef()).toBeFalse();
+      liveReload.close();
+    } finally {
+      setTimer.mockRestore();
+    }
+  });
+
+  test("can close live reload twice", () => {
+    const liveReload = createDevelopmentLiveReload();
+    liveReload.response();
+    liveReload.close();
+    expect(() => liveReload.close()).not.toThrow();
+  });
+
+  test("uses the project directory by default", async () => {
+    expect(await computeSourceFingerprint()).toBe(
+      await computeSourceFingerprint(projectRoot),
+    );
   });
 
   test("skips an unchanged build and rebuilds when the fingerprint changes", async () => {
@@ -105,12 +183,40 @@ describe("development build synchronization", () => {
       fingerprint: async () => sourceFingerprint,
       builder,
     };
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    const messages = () => log.mock.calls.map(([message]) => String(message));
 
-    expect(await ensureDevelopmentBuild(options)).toEqual({ rebuilt: true });
-    expect(await ensureDevelopmentBuild(options)).toEqual({ rebuilt: false });
-    sourceFingerprint = "second";
-    expect(await ensureDevelopmentBuild(options)).toEqual({ rebuilt: true });
-    expect(builds).toBe(2);
+    try {
+      const startedAt = performance.now();
+      expect(await ensureDevelopmentBuild(options)).toEqual({ rebuilt: true });
+      const elapsed = (performance.now() - startedAt) / 1000;
+      expect(messages()[0]).toBe("Development build is missing; building...");
+      const seconds = Number(
+        messages()[1].match(
+          /^Development build synchronized in (\d+\.\d\d)s\.$/,
+        )?.[1],
+      );
+      expect(seconds).toBeGreaterThanOrEqual(0);
+      expect(seconds).toBeLessThanOrEqual(elapsed + 0.01);
+      log.mockClear();
+      expect(await ensureDevelopmentBuild(options)).toEqual({ rebuilt: false });
+      expect(messages()).toEqual(["Development build is already in sync."]);
+      log.mockClear();
+      expect(await ensureDevelopmentBuild({ ...options, force: true })).toEqual(
+        { rebuilt: true },
+      );
+      expect(messages()[0]).toBe("Development build is stale; rebuilding...");
+      sourceFingerprint = "second";
+      expect(await ensureDevelopmentBuild(options)).toEqual({ rebuilt: true });
+      // A recorded state without the page is not a build.
+      await rm(join(output, "index.html"));
+      log.mockClear();
+      expect(await ensureDevelopmentBuild(options)).toEqual({ rebuilt: true });
+      expect(messages()[0]).toBe("Development build is missing; building...");
+    } finally {
+      log.mockRestore();
+    }
+    expect(builds).toBe(4);
     const state = JSON.parse(
       await readFile(join(output, DEV_BUILD_STATE), "utf8"),
     );
@@ -301,6 +407,7 @@ describe("development source watching", () => {
 
 test("server CLI parses build controls and validates ports and unknown arguments", () => {
   expect(parseServerArguments([])).toMatchObject({
+    directory: join(projectRoot, "dist"),
     force: false,
     hostname: "127.0.0.1",
     port: 8000,
@@ -327,6 +434,7 @@ test("server CLI parses build controls and validates ports and unknown arguments
     sync: false,
     directory: "/tmp/preview",
   });
+  expect(parseServerArguments(["--port", "65535"]).port).toBe(65535);
   for (const port of ["-1", "65536", "1.5", "bad"])
     expect(() => parseServerArguments(["--port", port])).toThrow(
       "must be an integer",
@@ -342,41 +450,93 @@ describe("development server edge cases", () => {
     await mkdir(join(project, "site", "js"), { recursive: true });
     await writeFile(join(project, "site", "index.html"), "one");
     await writeFile(join(project, "site", "js", "main.js"), "main");
+    await writeFile(join(project, "site", "js-x.txt"), "x");
     await writeFile(join(project, "package.json"), "{}");
     await symlink(
       join(project, "site", "index.html"),
       join(project, "site", "link.html"),
     );
     const initial = await computeSourceFingerprint(project);
-    expect(await computeSourceFingerprint(project)).toBe(initial);
+    // Each file adds its path and contents in sorted path order. Links are
+    // left out, and a missing input adds a marker.
+    const expected = createHash("sha256");
+    for (const part of [
+      "site/index.html",
+      "one",
+      "site/js-x.txt",
+      "x",
+      "site/js/main.js",
+      "main",
+      "missing:tools/deploy.ts",
+      "missing:precache-config.ts",
+      "package.json",
+      "{}",
+      "missing:bun.lock",
+    ])
+      expected.update(part);
+    expect(initial).toBe(expected.digest("hex"));
     await writeFile(join(project, "site", "js", "main.js"), "changed");
     expect(await computeSourceFingerprint(project)).not.toBe(initial);
 
-    await chmod(join(project, "package.json"), 0);
-    try {
-      await expect(computeSourceFingerprint(project)).rejects.toThrow();
-    } finally {
-      await chmod(join(project, "package.json"), 0o644);
-    }
+    // A link to itself fails with ELOOP, also for root, which chmod 0 does not stop.
+    await rm(join(project, "package.json"));
+    await symlink("package.json", join(project, "package.json"));
+    await expect(computeSourceFingerprint(project)).rejects.toThrow();
   });
 
-  test("rebuilds when the recorded build state is from another schema", async () => {
+  test("rebuilds when the recorded build state is not valid", async () => {
     const output = await makeTemporaryDirectory();
     await writeFile(join(output, "index.html"), "built");
-    await writeFile(
-      join(output, DEV_BUILD_STATE),
-      JSON.stringify({ schema: 1, fingerprint: "same" }),
-    );
+    const generatedAt = new Date().toISOString();
     let builds = 0;
-    const result = await ensureDevelopmentBuild({
-      outputDir: output,
-      fingerprint: async () => "same",
-      builder: async () => {
-        builds += 1;
-      },
-    });
-    expect(result).toEqual({ rebuilt: true });
-    expect(builds).toBe(1);
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      for (const state of [
+        JSON.stringify({ schema: 1, fingerprint: "same", generatedAt }),
+        JSON.stringify({ schema: 2, fingerprint: "same" }),
+        "null",
+        "{",
+      ]) {
+        await writeFile(join(output, DEV_BUILD_STATE), state);
+        const result = await ensureDevelopmentBuild({
+          outputDir: output,
+          fingerprint: async () => "same",
+          builder: async () => {
+            builds += 1;
+          },
+        });
+        expect(result).toEqual({ rebuilt: true });
+      }
+    } finally {
+      log.mockRestore();
+    }
+    expect(builds).toBe(4);
+  });
+
+  test("fingerprints the project sources by default", async () => {
+    const project = await makeTemporaryDirectory();
+    await mkdir(join(project, "site"));
+    await writeFile(join(project, "site", "index.html"), "page");
+    const output = join(project, "dist");
+    const sourceDirectories: (string | undefined)[] = [];
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await ensureDevelopmentBuild({
+        outputDir: output,
+        projectDir: project,
+        builder: async ({ outputDir, sourceDir }) => {
+          sourceDirectories.push(sourceDir);
+          await mkdir(outputDir as string, { recursive: true });
+        },
+      });
+    } finally {
+      log.mockRestore();
+    }
+    expect(sourceDirectories).toEqual([join(project, "site")]);
+    const state = JSON.parse(
+      await readFile(join(output, DEV_BUILD_STATE), "utf8"),
+    );
+    expect(state.fingerprint).toBe(await computeSourceFingerprint(project));
   });
 
   test("uses today's date for preview versions by default", () => {
@@ -476,6 +636,7 @@ describe("development server edge cases", () => {
       },
     ];
     let builds = 0;
+    let reloads = 0;
     const watcher = await watchDevelopmentBuild({
       debounceMs: 5,
       fingerprint: async () => {
@@ -483,7 +644,9 @@ describe("development server edge cases", () => {
         if (version === 98) throw "fingerprint unavailable";
         return String(version);
       },
-      onReload: () => {},
+      onReload: () => {
+        reloads += 1;
+      },
       rebuild: () => results[builds++]!(),
     });
     try {
@@ -496,6 +659,8 @@ describe("development server edge cases", () => {
       await waitFor(() => builds === 1);
       version = 2;
       await Bun.sleep(30);
+      // The change waits for the running build.
+      expect(builds).toBe(1);
       finishFirstBuild();
       await waitFor(() => builds === 2);
       version = 3;
@@ -512,9 +677,35 @@ describe("development server edge cases", () => {
       watcher.close();
       console.error = originalError;
     }
-    expect(errors.map(([, message]) => message)).toEqual(
-      expect.arrayContaining(["build failed", "plain failure"]),
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        ["Development rebuild failed:", "build failed"],
+        ["Development rebuild failed:", "plain failure"],
+        ["Could not check development sources:", "git unavailable"],
+        ["Could not check development sources:", "fingerprint unavailable"],
+      ]),
     );
+    // No build finished with changes, so no page reloads.
+    expect(reloads).toBe(0);
+  });
+
+  test("stops checking sources when closed", async () => {
+    let checks = 0;
+    const watcher = await watchDevelopmentBuild({
+      debounceMs: 5,
+      fingerprint: async () => {
+        checks += 1;
+        return "unchanged";
+      },
+      onReload: () => {},
+      rebuild: async () => ({ rebuilt: false }),
+    });
+    await Bun.sleep(30);
+    watcher.close();
+    const checksWhenClosed = checks;
+    expect(checksWhenClosed).toBeGreaterThan(1);
+    await Bun.sleep(30);
+    expect(checks).toBe(checksWhenClosed);
   });
 
   const serverScript = join(import.meta.dir, "..", "tools", "dev-server.ts");
@@ -596,4 +787,144 @@ describe("development server edge cases", () => {
     // The server fingerprints the real source tree and rebuilds into the
     // temporary directory if a parallel test changed it in the meantime.
   }, 60_000);
+});
+
+describe("development server responses", () => {
+  test("sends no-cache headers and exact error bodies", async () => {
+    const parent = await makeTemporaryDirectory();
+    const root = join(parent, "site");
+    await mkdir(root);
+    await mkdir(join(parent, "siteX"));
+    await writeFile(join(root, "index.html"), "<h1>site</h1>");
+    await writeFile(join(parent, "secret.txt"), "secret");
+    await writeFile(join(parent, "siteX", "file.txt"), "sibling");
+    const handler = createRequestHandler(root);
+    const request = (path: string, method = "GET") =>
+      handler(new Request(`http://localhost${path}`, { method }));
+
+    const page = await request("/");
+    expect(page.headers.get("cache-control")).toBe(
+      "no-store, no-cache, must-revalidate, max-age=0",
+    );
+    expect(page.headers.get("expires")).toBe("0");
+    expect(page.headers.get("pragma")).toBe("no-cache");
+
+    const post = await request("/", "POST");
+    expect(post.status).toBe(405);
+    expect(post.headers.get("allow")).toBe("GET, HEAD");
+    expect(post.headers.get("pragma")).toBe("no-cache");
+    expect(await post.text()).toBe("Method not allowed.");
+    expect(await (await request("/%E0%A4%A")).text()).toBe("Bad request.");
+    for (const path of [
+      "/missing.js",
+      // These paths leave the root, one to a sibling with the same prefix.
+      "/%2e%2e%2fsecret.txt",
+      "/%2e%2e%2fsiteX%2ffile.txt",
+    ]) {
+      const response = await request(path);
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe("Not found.");
+    }
+  });
+
+  test("injects the development client only into HTML before </body>", async () => {
+    const root = await makeTemporaryDirectory();
+    await writeFile(join(root, "index.html"), "<body>site</body>");
+    const script = "document.write('</body>');";
+    await writeFile(join(root, "main.js"), script);
+    const liveReload = createDevelopmentLiveReload();
+    const handler = createRequestHandler(root, fetch, liveReload);
+    try {
+      const page = await (
+        await handler(new Request("http://localhost/"))
+      ).text();
+      expect(page.startsWith("<body>site<script>")).toBeTrue();
+      expect(page.endsWith("</script>\n  </body>")).toBeTrue();
+      const javascript = await handler(new Request("http://localhost/main.js"));
+      expect(await javascript.text()).toBe(script);
+      expect(javascript.headers.get("content-length")).toBe(
+        String(script.length),
+      );
+    } finally {
+      liveReload.close();
+    }
+  });
+
+  test("serves the development worker and event stream headers", async () => {
+    const root = await makeTemporaryDirectory();
+    const liveReload = createDevelopmentLiveReload();
+    const handler = createRequestHandler(root, fetch, liveReload);
+    try {
+      const worker = await handler(new Request("http://localhost/sw.js"));
+      expect(worker.headers.get("content-type")).toBe(
+        "text/javascript; charset=utf-8",
+      );
+      expect(worker.headers.get("service-worker-allowed")).toBe("/");
+      expect(worker.headers.get("pragma")).toBe("no-cache");
+      const events = await handler(
+        new Request(`http://localhost${DEV_RELOAD_PATH}`),
+      );
+      expect(events.headers.get("connection")).toBe("keep-alive");
+      expect(events.headers.get("expires")).toBe("0");
+      await events.body?.cancel();
+    } finally {
+      liveReload.close();
+    }
+  });
+
+  test("routes game paths below the catalog API to the catalog", async () => {
+    const root = await makeTemporaryDirectory();
+    const requested: string[] = [];
+    const handler = createRequestHandler(root, async (input) => {
+      requested.push(String(input));
+      return new Response("image", {
+        headers: { "Content-Type": "image/png" },
+      });
+    });
+    const uuid = "a2fb012a-b14c-6921-b688-403571e42bb0";
+    const response = await handler(
+      new Request(`http://localhost/api/games/${uuid}/logo`),
+    );
+    expect(requested).toHaveLength(1);
+    expect(await response.text()).toBe("image");
+  });
+
+  test("sends no heartbeat after live reload is closed", async () => {
+    const liveReload = createDevelopmentLiveReload({ heartbeatMs: 5 });
+    liveReload.close();
+    const reader = liveReload.response().body!.getReader();
+    expect(await nextChunk(reader)).toContain("connected");
+    expect(await nextChunk(reader)).toBe("silence");
+    await reader.cancel();
+  });
+});
+
+describe("development server command", () => {
+  test("starts the server with the parsed arguments", async () => {
+    const started: unknown[] = [];
+    expect(
+      await runDevelopmentServerCommand(["--port", "0"], async (arguments_) => {
+        started.push(arguments_);
+      }),
+    ).toBe(0);
+    expect(started).toEqual([parseServerArguments(["--port", "0"])]);
+  });
+
+  test("prints the error and fails for bad arguments or a failed start", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await runDevelopmentServerCommand(["--unknown"])).toBe(1);
+      expect(
+        await runDevelopmentServerCommand([], async () => {
+          throw new Error("port in use");
+        }),
+      ).toBe(1);
+      expect(error.mock.calls).toEqual([
+        ["Unknown argument: --unknown"],
+        ["port in use"],
+      ]);
+    } finally {
+      error.mockRestore();
+    }
+  });
 });

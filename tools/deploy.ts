@@ -172,20 +172,13 @@ export class BuildPaths {
   }
 }
 
+// A path that cannot be read is neither a file nor a directory.
 async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
-  } catch {
-    return false;
-  }
+  return (await stat(path).catch(() => undefined))?.isFile() === true;
 }
 
 async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch {
-    return false;
-  }
+  return (await stat(path).catch(() => undefined))?.isDirectory() === true;
 }
 
 async function walkFiles(root: string): Promise<string[]> {
@@ -239,11 +232,9 @@ export async function installFflate(
 ): Promise<void> {
   const sourceJavaScript = join(sourceDir, "umd", "index.js");
   await requirePackageFile(sourceJavaScript, "fflate");
-  const destination = join(outputDir, "vendor", "fflate");
-  await mkdir(destination, { recursive: true });
-  await cp(sourceJavaScript, join(destination, "index.js"), {
-    preserveTimestamps: true,
-  });
+  const target = join(outputDir, ...FFLATE_JS_PATH.split("/"));
+  await mkdir(dirname(target), { recursive: true });
+  await cp(sourceJavaScript, target, { preserveTimestamps: true });
 }
 
 export async function installJsDos(
@@ -268,11 +259,9 @@ export async function installWebtorrent(
 ): Promise<void> {
   const sourceJavaScript = join(sourceDir, "dist", "webtorrent.min.js");
   await requirePackageFile(sourceJavaScript, "webtorrent");
-  const destination = join(outputDir, "vendor", "webtorrent");
-  await mkdir(destination, { recursive: true });
-  await cp(sourceJavaScript, join(destination, "webtorrent.min.js"), {
-    preserveTimestamps: true,
-  });
+  const target = join(outputDir, ...WEBTORRENT_JS_PATH.split("/"));
+  await mkdir(dirname(target), { recursive: true });
+  await cp(sourceJavaScript, target, { preserveTimestamps: true });
   console.log("  - Installed WebTorrent");
 }
 
@@ -428,7 +417,7 @@ export async function prepareEntryPoints(
     "Could not update the deployment version in output index.html",
   );
   const startupRecoveryPath = join(paths.js, "startup-recovery.js");
-  const startupRecovery = await readFile(startupRecoveryPath, "utf8");
+  const startupRecovery = await Bun.file(startupRecoveryPath).text();
   html = await replaceExactlyOnce(
     html,
     /<script src="js\/startup-recovery\.js"><\/script>/g,
@@ -453,19 +442,19 @@ async function contentPackages(paths: BuildPaths): Promise<ContentPackage[]> {
       }
     }
   }
-  const versionedVendors = async (name: string) =>
-    (await readdir(join(paths.root, "vendor", name)).catch(() => [])).map(
-      (version) => `vendor/${name}/${version}`,
-    );
-  for (const path of [
-    JS_DOS_ROOT_PATH,
-    PINBALL_RUNTIME_PATH,
-    ...(await versionedVendors("pipes")),
-    ...(await versionedVendors("scummvm")),
-  ]) {
+  const candidates = [JS_DOS_ROOT_PATH, PINBALL_RUNTIME_PATH];
+  for (const name of ["pipes", "scummvm"]) {
+    const directory = join(paths.root, "vendor", name);
+    if (!(await isDirectory(directory))) continue;
+    for (const version of await readdir(directory)) {
+      candidates.push(`vendor/${name}/${version}`);
+    }
+  }
+  for (const path of candidates) {
     if (await isDirectory(join(paths.root, path))) packages.push({ path });
   }
-  return packages.sort((a, b) => a.path.localeCompare(b.path));
+  // No package lies inside another, so their order does not matter.
+  return packages;
 }
 
 export async function addressContent(
@@ -481,8 +470,8 @@ export async function addressContent(
     ).filter((path) => path !== null),
     packages: await contentPackages(paths),
     namedByContent: isRuffleChunk,
-    unscanned: (path) =>
-      path.endsWith(".map") || /(^|\/)SOURCES[^/]*\.json$/.test(path),
+    // Source maps are not among the text files that the step scans.
+    unscanned: (path) => /(^|\/)SOURCES[^/]*\.json$/.test(path),
     origins: [SITE_ORIGIN],
   });
   console.log(`  - Named ${result.files.size} files by their content`);
@@ -956,7 +945,7 @@ async function validateVersionMetadata(
 ): Promise<void> {
   let versionMetadata: Record<string, unknown>;
   try {
-    versionMetadata = JSON.parse(await readFile(paths.versionJson, "utf8"));
+    versionMetadata = await Bun.file(paths.versionJson).json();
   } catch {
     throw new Error("Build output has invalid version metadata");
   }
@@ -1063,11 +1052,13 @@ export async function validatePrecacheIntegrity(
   const root = resolve(outputDir);
   for (const { integrity, revision, url } of entries) {
     const relativeUrl = decodeURIComponent(url.split(/[?#]/, 1)[0])
-      .replace(/^\/+/, "")
+      // One slash is a site path. Two start a URL on another host.
+      .replace(/^\//, "")
       .split("/")
       .join(sep);
     const path = resolve(root, relativeUrl);
-    if (path !== root && !path.startsWith(`${root}${sep}`)) {
+    // The output folder itself is not a file, so it counts as outside.
+    if (!path.startsWith(`${root}${sep}`)) {
       throw new Error(`Precache entry escapes the build output: ${url}`);
     }
     if (!(await isFile(path))) {
@@ -1203,11 +1194,21 @@ export function parseBuildArguments(arguments_: string[]): {
   return { outputDir, revision, sourceDir: SOURCE_DIR, stabilityDelayMs };
 }
 
-if (import.meta.main) {
+// Runs the command line and returns the process exit code.
+export async function runBuildCommand(
+  arguments_: string[],
+  run: (options: BuildOptions) => Promise<void> = build,
+): Promise<number> {
   try {
-    await build(parseBuildArguments(Bun.argv.slice(2)));
+    await run(parseBuildArguments(arguments_));
+    return 0;
   } catch (error) {
     console.error((error as Error).message);
-    process.exitCode = 1;
+    return 1;
   }
 }
+
+// Stryker disable all: only a subprocess runs the entry point, and Stryker records coverage only in the test process, so it marks these lines as not covered.
+if (import.meta.main)
+  process.exitCode = await runBuildCommand(Bun.argv.slice(2));
+// Stryker restore all
