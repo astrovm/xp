@@ -38,7 +38,6 @@ export const PRECACHE_IGNORES = [
   "dos/**",
   "vendor/scummvm/**",
   "js/*.wasm",
-  "js/core.ruffle.*.js",
   // The worker scripts load through importScripts, not the precache.
   "js/offline-worker.*.js",
   "js/shell-worker.*.js",

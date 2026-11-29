@@ -163,12 +163,12 @@ async function makeSource(root: string): Promise<void> {
   });
 }
 
-const RUFFLE_CORE = "core.ruffle.0123456789abcdef0123.js";
-const RUFFLE_WASM = "0123456789abcdef0123.wasm";
+const RUFFLE_WASM = "ruffle_web_bg.QDRSAAAZ.wasm";
+const RUFFLE_MVP_WASM = "ruffle_web-wasm_mvp_bg.UMWKJ7EM.wasm";
 const ruffleRuntime = {
-  "ruffle.js": `load("${RUFFLE_CORE}")`,
-  [RUFFLE_CORE]: `load("${RUFFLE_WASM}")`,
+  "ruffle.js": `load("${RUFFLE_WASM}", "${RUFFLE_MVP_WASM}")`,
   [RUFFLE_WASM]: "wasm",
+  [RUFFLE_MVP_WASM]: "mvp wasm",
 };
 
 async function addGeneratedRuntime(root: string): Promise<void> {
@@ -213,15 +213,14 @@ describe("npm runtime installation", () => {
     await writeFiles(source, {
       "ruffle.js": "ruffle",
       "ruffle.js.map": "map",
-      "core.ruffle.abc123.js": "core",
-      "abc123.wasm": "wasm",
+      [RUFFLE_WASM]: "wasm",
       "nested/ignored.js": "ignored",
       "README.md": "docs",
     });
     await installRuffle(jsDir, source);
 
     expect(await Bun.file(join(jsDir, "ruffle.js")).exists()).toBeTrue();
-    expect(await Bun.file(join(jsDir, "abc123.wasm")).exists()).toBeTrue();
+    expect(await Bun.file(join(jsDir, RUFFLE_WASM)).exists()).toBeTrue();
     expect(await Bun.file(join(jsDir, "ignored.js")).exists()).toBeFalse();
     expect(await Bun.file(join(jsDir, "README.md")).exists()).toBeFalse();
   });
@@ -231,9 +230,14 @@ describe("npm runtime installation", () => {
     const source = join(root, "package");
     await writeFiles(source, {
       "ruffle.js": "ruffle",
-      "core.ruffle.abc123.js": "core",
+      "unhashed.wasm": "wasm",
     });
     await expect(installRuffle(join(root, "js"), source)).rejects.toThrow(
+      "missing required runtime",
+    );
+    const noLoader = join(root, "no-loader");
+    await writeFiles(noLoader, { [RUFFLE_WASM]: "wasm" });
+    await expect(installRuffle(join(root, "js"), noLoader)).rejects.toThrow(
       "missing required runtime",
     );
   });
@@ -362,8 +366,9 @@ describe("build metadata", () => {
     expect(html).toContain(
       `content="https://xp.4st.li/${final("assets/xp/bliss.jpg")}"`,
     );
-    // Ruffle's chunks already carry a hash and keep their names.
-    expect(final(`js/${RUFFLE_CORE}`)).toBe(`js/${RUFFLE_CORE}`);
+    // Ruffle's WebAssembly files already carry a hash and keep their names.
+    expect(final(`js/${RUFFLE_WASM}`)).toBe(`js/${RUFFLE_WASM}`);
+    expect(final(`js/${RUFFLE_MVP_WASM}`)).toBe(`js/${RUFFLE_MVP_WASM}`);
     expect(html).toContain(`content="${final("js/ruffle.js")}"`);
     expect(html).toContain(
       `window.ASTRO_OFFLINE_MANIFEST_URL="${manifestName}"`,
@@ -439,7 +444,7 @@ describe("build metadata", () => {
     );
     expect(
       manifest.runtime.files.map(({ url }: { url: string }) => url),
-    ).toEqual([`js/${RUFFLE_WASM}`, `js/${RUFFLE_CORE}`]);
+    ).toEqual([`js/${RUFFLE_MVP_WASM}`, `js/${RUFFLE_WASM}`]);
     expect(PRECACHE_FILE_SUFFIXES.has(".ttf")).toBeTrue();
     expect(PRECACHE_FILE_SUFFIXES.has(".bmp")).toBeTrue();
     expect(PRECACHE_FILE_SUFFIXES.has(".data")).toBeTrue();
@@ -592,8 +597,7 @@ describe("service worker and artifact validation", () => {
       "iframe/game/index.html": "iframe",
       "dos/doom/doom.jsdos": "dos",
       "vendor/scummvm/scummvm.js": "scummvm",
-      "js/abc123.wasm": "ruffle",
-      "js/core.ruffle.abc123.js": "ruffle core",
+      [`js/${RUFFLE_WASM}`]: "ruffle",
       "js/offline-worker.12345678.js": "offline worker",
       "js/shell-worker.87654321.js": "shell worker",
       "js/main.js": "main",
@@ -668,8 +672,8 @@ describe("cache rules", () => {
       "capture.html",
       "js/main.12345678.js",
       "LICENSE.12345678",
-      `js/${RUFFLE_CORE}`,
-      `js/${RUFFLE_WASM}.map`,
+      `js/${RUFFLE_WASM}`,
+      `js/${RUFFLE_MVP_WASM}`,
       "swf/game.0123456789abcdef/main.swf",
       "vendor/pipes/abc.0123456789abcdef/sub/index.html",
     ]) {
@@ -681,6 +685,11 @@ describe("cache rules", () => {
       "swf/game/main.swf",
       "game.0123456789abcdef",
       "js/core.ruffle.abc.js",
+      `js/${RUFFLE_WASM}.map`,
+      `${RUFFLE_WASM}`,
+      "js/ruffle_web_bg.qdrsaaaz.wasm",
+      "js/ruffle_web_bg.QDRSAAA.wasm",
+      "js/other_bg.QDRSAAAZ.wasm",
     ]) {
       expect(isContentAddressed(path)).toBeFalse();
     }
@@ -1034,13 +1043,11 @@ describe("build output validation failures", () => {
       "no uniquely hashed shell worker",
     ],
     [
-      "a missing Ruffle core",
-      async ({ root }) => unlink(await jsFile(root, /^core\.ruffle\./)),
-      "no Ruffle core JavaScript",
-    ],
-    [
-      "a missing Ruffle WebAssembly module",
-      async ({ root }) => unlink(await jsFile(root, /\.wasm$/)),
+      "missing Ruffle WebAssembly modules",
+      async ({ root }) => {
+        for (const name of await readdir(join(root, "js")))
+          if (name.endsWith(".wasm")) await unlink(join(root, "js", name));
+      },
       "no Ruffle WebAssembly",
     ],
     [
@@ -1623,7 +1630,6 @@ test("offline size excludes optional, provenance, workers, hidden, unsupported a
     "dos/fake/main.jsdos": "dos",
     "vendor/scummvm/fake.js": "runtime",
     "js/fake.wasm": "wasm",
-    "js/core.ruffle.fake.js": "ruffle",
     "js/offline-worker.12345678.js": "offline worker",
     "js/shell-worker.12345678.js": "shell worker",
     "assets/fake/SOURCES-one.json": "provenance",
@@ -1644,16 +1650,13 @@ test("shared runtime revisions are stable and change with file bytes or chunk na
     await makeSource(root);
     await addGeneratedRuntime(root);
     if (variant === "bytes")
-      await writeFile(
-        join(root, "js", RUFFLE_CORE),
-        'load("changed-runtime.wasm")',
-      );
+      await writeFile(join(root, "js", RUFFLE_WASM), "changed wasm");
     if (variant === "name") {
-      const renamed = "core.ruffle.abcdef0123456789abcd.js";
-      await unlink(join(root, "js", RUFFLE_CORE));
+      const renamed = "ruffle_web_bg.ABCDEFGH.wasm";
+      await unlink(join(root, "js", RUFFLE_WASM));
       await writeFiles(join(root, "js"), {
-        [renamed]: ruffleRuntime[RUFFLE_CORE],
-        "ruffle.js": `load("${renamed}")`,
+        [renamed]: ruffleRuntime[RUFFLE_WASM],
+        "ruffle.js": `load("${renamed}", "${RUFFLE_MVP_WASM}")`,
       });
     }
     const { manifestName } = await prepareSite(root);

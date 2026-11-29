@@ -290,13 +290,14 @@ test("worker ignores non-GET, cross-origin and shell requests and propagates unc
     ["https://other.example/swf/a.0123456789abcdef/a.swf", {}],
     ["/css/main.12345678.css", {}],
     ["/js/main.12345678.js", {}],
+    ["/js/core.ruffle.0123456789abcdef0123.js", {}],
   ])
     expect(h.request(path, options)).toBeUndefined();
   globalThis.caches = { open: async () => ({ match: async () => undefined }) };
   globalThis.fetch = async () => {
     throw new Error("offline");
   };
-  await expect(
-    h.request("/js/core.ruffle.0123456789abcdef0123.js"),
-  ).rejects.toThrow("offline");
+  await expect(h.request("/js/ruffle_web_bg.QDRSAAAZ.wasm")).rejects.toThrow(
+    "offline",
+  );
 });
