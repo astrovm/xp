@@ -294,7 +294,8 @@ export async function installRuffle(
   );
   const wasm = files.includes("ruffle.js")
     ? ruffleWasmNames(await readFile(join(sourceDir, "ruffle.js"), "utf8"))
-    : [];
+    : // Stryker disable next-line ArrayDeclaration: a name in this list fails the check below too, as the package has no such file.
+      [];
   if (
     !wasm.length ||
     !wasm.every((name) => files.includes(name) && isRuffleChunk(`js/${name}`))

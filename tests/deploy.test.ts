@@ -706,6 +706,7 @@ describe("cache rules", () => {
       "js/ruffle_web_bg.qdrsaaaz.wasm",
       "js/ruffle_web_bg.QDRSAAA.wasm",
       "js/other_bg.QDRSAAAZ.wasm",
+      `vendor/js/${RUFFLE_WASM}`,
     ]) {
       expect(isContentAddressed(path)).toBeFalse();
     }
