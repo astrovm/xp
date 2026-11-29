@@ -68,12 +68,19 @@ const JS_DOS_RUNTIME_FILES = [
 export const PRECACHE_FILE_SUFFIXES = new Set(
   PRECACHE_EXTENSIONS.map((extension) => `.${extension}`),
 );
-// Ruffle's webpack chunks already carry a content hash, and ruffle.js loads
-// them by those names.
+// Ruffle's WebAssembly files already carry a content hash, and ruffle.js
+// loads them by those names.
 export const isRuffleChunk = (path: string) =>
-  /^js\/(?:core\.ruffle\.[a-f0-9]{20}\.js|[a-f0-9]{20}\.wasm)(?:\.map)?$/.test(
-    path,
-  );
+  /^js\/ruffle_web(?:-wasm_mvp)?_bg\.[A-Z0-9]{8}\.wasm$/.test(path);
+// ruffle.js picks one of its WebAssembly files for the browser, by a name
+// relative to itself.
+export const ruffleWasmNames = (ruffleJs: string) => [
+  ...new Set(
+    [...ruffleJs.matchAll(/["']\.\/([\w.-]+\.wasm)["']/g)].map(
+      (match) => match[1],
+    ),
+  ),
+];
 const APP_VERSION_PATTERN = /const APP_VERSION = "[^"]+";/g;
 const VERSIONED_SERVICE_WORKER_MARKER =
   "\nself.__ASTRO_XP_IMMUTABLE_WORKER__=true;\n";
@@ -285,12 +292,13 @@ export async function installRuffle(
   const files = names.filter((name) =>
     RUFFLE_FILE_SUFFIXES.some((suffix) => name.endsWith(suffix)),
   );
+  const wasm = files.includes("ruffle.js")
+    ? ruffleWasmNames(await readFile(join(sourceDir, "ruffle.js"), "utf8"))
+    : // Stryker disable next-line ArrayDeclaration: a name in this list fails the check below too, as the package has no such file.
+      [];
   if (
-    !files.includes("ruffle.js") ||
-    !files.some(
-      (name) => name.startsWith("core.ruffle.") && name.endsWith(".js"),
-    ) ||
-    !files.some((name) => name.endsWith(".wasm"))
+    !wasm.length ||
+    !wasm.every((name) => files.includes(name) && isRuffleChunk(`js/${name}`))
   ) {
     throw new Error(
       `${RUFFLE_PACKAGE} is missing required runtime files; reinstall dependencies`,
@@ -597,7 +605,6 @@ export async function writeOfflineGameManifest(
 ): Promise<void> {
   const runtimeFiles = (await readdir(paths.js, { withFileTypes: true }))
     .filter((entry) => entry.isFile() && isRuffleChunk(`js/${entry.name}`))
-    .filter((entry) => !entry.name.endsWith(".map"))
     .map((entry) => join(paths.js, entry.name));
 
   // Shared runtimes: every file whose original path lies under these roots.
@@ -859,11 +866,15 @@ export async function validateOutput(outputDir: string): Promise<void> {
       );
     }
   }
+  const ruffle = html.match(
+    /<meta name="astro-ruffle-src" content="(js\/ruffle\.[a-f0-9]{8}\.js)"/,
+  );
+  if (!ruffle) throw new Error("Build output has no versioned Ruffle loader");
   const jsEntries = await readdir(paths.js);
-  if (!jsEntries.some((name) => /^core\.ruffle\..*\.js$/.test(name))) {
-    throw new Error("Build output has no Ruffle core JavaScript");
-  }
-  if (!jsEntries.some((name) => name.endsWith(".wasm"))) {
+  const wasm = ruffleWasmNames(
+    await readFile(join(outputDir, ruffle[1]), "utf8"),
+  );
+  if (!wasm.length || !wasm.every((name) => jsEntries.includes(name))) {
     throw new Error("Build output has no Ruffle WebAssembly");
   }
   const offlineManifestReference = html.match(

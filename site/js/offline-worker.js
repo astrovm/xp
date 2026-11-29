@@ -239,9 +239,7 @@
       return;
     }
     const isGameFile = OPTIONAL_PATHS.some((prefix) => path.startsWith(prefix));
-    const isRuffleRuntime =
-      path.startsWith("/js/") &&
-      (path.endsWith(".wasm") || /\/core\.ruffle\.[^/]+\.js$/.test(path));
+    const isRuffleRuntime = path.startsWith("/js/") && path.endsWith(".wasm");
     if (!isGameFile && !isRuffleRuntime) return;
 
     event.respondWith(
