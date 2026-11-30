@@ -600,7 +600,7 @@ test("Browse sets a picture from the virtual disk without the browser picker", a
     )
       await flushShell();
   };
-  await choose(fs.SAMPLE_PICTURES, "Winter.jpg");
+  await choose(fs.SAMPLE_PICTURES, "Winter");
   expect(requests).toEqual(["/assets/xp/sample-pictures/winter.jpg"]);
   expect(picked).toBe(0);
   expect(s.document.querySelector(".wallpaper-browse-dialog")).toBeNull();
@@ -613,7 +613,7 @@ test("Browse sets a picture from the virtual disk without the browser picker", a
   // A picture saved by Paint keeps its data and needs no download.
   const bitmap = "data:image/bmp;base64,Qk0=";
   fs.createFile(fs.MY_PICTURES, "drawing.bmp", { content: bitmap });
-  await choose(fs.MY_PICTURES, "drawing.bmp");
+  await choose(fs.MY_PICTURES, "drawing");
   expect(requests).toHaveLength(1);
   q('[data-display-action="apply"]').click();
   expect(h.saved()).toMatchObject({

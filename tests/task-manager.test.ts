@@ -306,7 +306,7 @@ test("Task Manager ends, switches to and arranges real windows", async () => {
   const tm = await openTaskManager(s);
   expect(rows(tm, "tasks").map(([task, status]) => [task, status])).toEqual([
     ["Bike Mania", "Running"],
-    ["draft.txt - Notepad", "Running"],
+    ["draft - Notepad", "Running"],
     ["My Documents", "Running"],
   ]);
   const selected = () =>
@@ -327,8 +327,8 @@ test("Task Manager ends, switches to and arranges real windows", async () => {
   expect(windowOf(s, "__notepad").style.left).not.toBe("");
 
   // Switch To activates the window and minimizes Task Manager.
-  row(tm, "tasks", "draft.txt - Notepad").click();
-  row(tm, "tasks", "draft.txt - Notepad").dispatchEvent(
+  row(tm, "tasks", "draft - Notepad").click();
+  row(tm, "tasks", "draft - Notepad").dispatchEvent(
     new s.window.MouseEvent("dblclick", { bubbles: true }),
   );
   await settle();

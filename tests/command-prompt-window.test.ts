@@ -712,7 +712,7 @@ test("the Command Prompt runs programs with paths from its folder, like XP", asy
   expect(
     s.document.querySelector('.xp-window[data-game="__notepad"] .title-text')
       .textContent,
-  ).toBe("foo.txt - Notepad");
+  ).toBe("foo - Notepad");
   // A path that starts with "\" is on the drive of the folder.
   await h.enter("cd /d D:\\");
   await h.enter("notepad \\bar");
@@ -1012,7 +1012,7 @@ test("programs take . and .. from the Command Prompt and from Run, like XP", asy
   expect(address()).toBe(fs.getPath(sub.id));
   await closeAll();
   await h.enter("notepad ..\\a.txt");
-  expect(titles()).toContain("a.txt - Notepad");
+  expect(titles()).toContain("a - Notepad");
   await closeAll();
   // Paint gets the file: the empty file is no picture.
   await h.enter("mspaint ..\\p.bmp");

@@ -425,7 +425,7 @@ test("Paint saves through the shell's Save As dialog into My Pictures", async ()
     await flushShell();
   expect(fs.findChild(fs.MY_PICTURES, "sketch.bmp")).toBeTruthy();
   expect(win.querySelector(".title-text").textContent).toBe(
-    "sketch.bmp - Paint",
+    "sketch - Paint",
   );
 });
 
