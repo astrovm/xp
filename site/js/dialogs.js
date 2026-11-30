@@ -409,12 +409,31 @@
     dialogStack
       .filter((entry) => !entry.modal)
       .forEach((entry) => entry.close());
+  // The dialogs that a window owns, such as its Folder Options.
+  const ownedDialogs = (gameId) =>
+    dialogStack.filter(
+      (entry) => entry.el.parentElement.dataset.owner === gameId,
+    );
   // Like XP, a window that closes destroys the dialogs that it owns, such as
   // Folder Options of an Explorer window.
   const closeOwnedDialogs = (gameId) =>
+    ownedDialogs(gameId).forEach((entry) => entry.close());
+  // Like XP, the dialogs that a window owns hide while the window is
+  // minimized, and show again when it is restored. A dialog that is the
+  // active one when it hides gives the keys away, like a dialog that
+  // closes (show_window with SW_HIDE in Wine's win32u/window.c).
+  const showOwnedDialogs = (gameId, shown) =>
+    ownedDialogs(gameId).forEach((entry) => entry.show(shown));
+  // The dialogs that can take the keys, for the z-order walk of the shell:
+  // the ones that are not hidden.
+  const dialogItems = () =>
     dialogStack
-      .filter((entry) => entry.el.parentElement.dataset.owner === gameId)
-      .forEach((entry) => entry.close());
+      .filter((entry) => !entry.el.parentElement.hidden)
+      .map((entry) => ({
+        el: entry.el,
+        place: entry.place(),
+        giveKeys: () => takeDialogKeys(entry),
+      }));
 
   // Only the dialog that has the keys draws active, like XP. A window or the
   // desktop that takes the keys makes every dialog draw inactive.
@@ -644,6 +663,14 @@
   //   closable - false for a gray close button, like XP's Yes/No message
   //              box: the close button, Esc and Alt+F4 do nothing
   //              (default: true)
+  //   owner    - the id of the window that owns the dialog: the dialog
+  //              hides while that window is minimized and closes with it
+  //   disablesOwner - true to disable the owner window while the dialog is
+  //              open, like XP's modal property sheets: a press on the
+  //              window, or its taskbar button, brings up the dialog
+  //   standalone - true for a dialog with no owner, like XP's dialogs of
+  //              another process, such as Folder Options from Control
+  //              Panel: it gives the keys to the next window when it closes
   // Returns { el, body, close, onResult }.
   // XP's "What's This?" help: the title bar ? button arms help mode, and the
   // next click on a control shows its help text. Controls without help get
@@ -711,16 +738,26 @@
     systemMenu = true,
     closable = true,
     owner = null,
+    disablesOwner = false,
+    standalone = false,
   } = {}) => {
     const previouslyFocused = document.activeElement;
     // A dialog from a window, a dialog or the desktop gives the keys back
     // to it. A dialog from the Start menu or the taskbar, such as Run, has
     // no owner, like XP.
-    const owned = !!previouslyFocused.closest(".xp-window, #desktop-icons");
+    const owned =
+      !standalone && !!previouslyFocused.closest(".xp-window, #desktop-icons");
     // The window that owns the dialog: the one it names, else the one with
     // the keys at its open.
-    const ownerWindow =
-      owner ?? previouslyFocused.closest(".xp-window[data-game]")?.dataset.game;
+    const ownerWindow = standalone
+      ? null
+      : (owner ??
+        previouslyFocused.closest(".xp-window[data-game]")?.dataset.game);
+    // A dialog that a dialog opens, such as the error box of Task
+    // Manager's New Task.
+    const parentDialog = dialogStack.find((entry) =>
+      entry.el.contains(previouslyFocused),
+    );
 
     const overlay = document.createElement("div");
     overlay.className = "xp-dialog-overlay";
@@ -779,14 +816,21 @@
     );
     el.addEventListener("focusin", raise);
     if (owner) overlay.dataset.owner = owner;
+    // A modal dialog keeps its owner window as the active one on the
+    // taskbar, but the owner draws inactive, like XP's WM_NCACTIVATE.
+    if (modal && ownerWindow) overlay.dataset.ownerWindow = ownerWindow;
 
     let resultCallback = null;
 
     // The dialog's place in XP's z-order, as [band, layer]. A dialog that
     // a topmost window owns, such as Task Manager's, is in the band of the
-    // topmost windows. A modal dialog is above the others in its band.
+    // topmost windows, and so is a dialog that its open dialog owns, like
+    // Wine. A modal dialog is above the others in its band.
     const place = () => [
-      globalThis.XPShell?.isTopmost(ownerWindow) ? 1 : 0,
+      globalThis.XPShell?.isTopmost(ownerWindow) ||
+      (dialogStack.includes(parentDialog) && parentDialog.place()[0] === 1)
+        ? 1
+        : 0,
       Number(overlay.style.zIndex),
     ];
 
@@ -800,24 +844,20 @@
     // dialog. A topmost window, such as Task Manager, gets them only when
     // nothing below can take them. The Start button, and then the desktop,
     // get them only when there is no such item. This is
-    // activate_other_window of Wine's win32u/window.c.
+    // activate_other_window of Wine's win32u/window.c. A minimized window
+    // cannot take the keys (can_activate_window).
     const giveKeysTo = (element) => {
+      const windowId = element.closest(".xp-window[data-game]")?.dataset.game;
       if (
         element === document.body ||
         !element.isConnected ||
-        element.closest("[hidden]")
+        element.closest("[hidden]") ||
+        (windowId && globalThis.XPShell?.canTakeKeys(windowId) === false)
       )
         return false;
       element.focus();
       return document.activeElement === element;
     };
-    const dialogItems = () =>
-      dialogStack
-        .filter((entry) => !entry.el.parentElement.hidden)
-        .map((entry) => ({
-          place: entry.place(),
-          giveKeys: () => takeDialogKeys(entry),
-        }));
     const giveKeysBack = (closedPlace) => {
       if (
         owned &&
@@ -844,12 +884,18 @@
       onResult(callback) {
         resultCallback = callback;
       },
+      show(shown) {
+        const active = !shown && el.classList.contains("active");
+        overlay.hidden = !shown;
+        if (active) giveKeysBack(place());
+      },
       close(result = null) {
         if (!dialogStack.includes(dialog)) return;
         const active = el.classList.contains("active");
         const closedPlace = place();
         dialogStack.splice(dialogStack.indexOf(dialog), 1);
         overlay.remove();
+        if (disablesOwner) globalThis.XPShell?.enableWindow(owner);
         if (!dialogStack.length) {
           document.removeEventListener("keydown", handleGlobalKeydown, true);
         }
@@ -869,8 +915,9 @@
             e.key === "Meta")
         )
           return;
+        // Tab stays in a dialog that blocks a window, like XP.
         if (e.key === "Tab") {
-          if (modal) trapFocus(e);
+          if (modal || disablesOwner) trapFocus(e);
           return;
         }
         // A box with its own Enter and Esc, such as a rename box, keeps
@@ -962,10 +1009,19 @@
     // The new dialog is active; the ones behind it draw inactive.
     dialogStack.push(dialog);
     showActiveDialog(dialog);
-    // A modal dialog stays above everything. A modeless one lives among the
-    // windows on the desktop.
+    // A modal dialog stays above everything, one layer above the modal
+    // dialogs that are open, so no two of them share a place. A modeless
+    // one lives among the windows on the desktop.
     if (modal) {
-      overlay.style.zIndex = BASE_Z_INDEX + dialogStack.length;
+      overlay.style.zIndex = String(
+        1 +
+          Math.max(
+            BASE_Z_INDEX,
+            ...dialogStack
+              .filter((entry) => entry.modal && entry !== dialog)
+              .map((entry) => Number(entry.el.parentElement.style.zIndex)),
+          ),
+      );
       document.body.appendChild(overlay);
     } else {
       raise();
@@ -978,6 +1034,7 @@
       raise();
       takeDialogKeys(dialog);
     };
+    if (disablesOwner) globalThis.XPShell?.disableWindow(owner, dialog);
 
     // Dialogs start centered. Moving or resizing one pins it at explicit
     // overlay coordinates first, so it does not re-center.
@@ -2674,6 +2731,8 @@
     isModalOpen,
     closeModelessDialogs,
     closeOwnedDialogs,
+    showOwnedDialogs,
+    dialogItems,
     isComposingKey,
     ITEM_DRAG_TYPE,
     takesItemDrag,

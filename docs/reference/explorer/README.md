@@ -51,6 +51,14 @@ position and size. It builds on the shared window and dialog pass.
   rename checks, such as a device name or a name in use, go on that whole
   new name. **Tools** → **Folder Options** → **View** turns this off, and
   **Reset** turns it on again.
+- **Tools** → **Folder Options** opens a sheet of that window, modal to
+  it: the window is disabled while the sheet is open, and other windows
+  stay usable. Each window gets its own sheet. The sheet hides while its
+  window is minimized and closes with it. The Control Panel icon opens one
+  sheet with no owner window. This follows ReactOS
+  (`CShellBrowser::DoFolderOptions` in `browseui/shellbrowser.cpp`, and
+  `Options_RunDLL` in `shell32/dialogs/folder_options.cpp`). It is not
+  checked on XP.
 - The arrow keys, Home and End move the selection in every view. Shift
   with a key or a click selects the range from the selection mark, the
   item last selected without Shift: by order in List and Details, and by

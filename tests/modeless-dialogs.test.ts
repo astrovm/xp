@@ -360,7 +360,7 @@ const openFolderOptions = async (
 ) => {
   folder.querySelector('[data-explorer-menu="tools"]').click();
   await click(folder.querySelector('[data-explorer-command="folder-options"]'));
-  return s.document.querySelector(".folder-options-dialog");
+  return [...s.document.querySelectorAll(".folder-options-dialog")].at(-1);
 };
 const openMyDocuments = async (s) => {
   const fs = s.window.VirtualFS;
@@ -470,41 +470,299 @@ test("a dialog that closes while it is not active leaves the keys where they are
   expect(notepad.classList.contains("active")).toBeTrue();
 });
 
-// Like XP, Folder Options belongs to the window that opened it: it hides
-// while that window is minimized, and closes with it. XP opens one Folder
-// Options, so a second Explorer window brings the open one to the top.
-test("Folder Options hides with its window and closes with it, like XP", async () => {
+// The taskbar has room for a button for each window.
+const taskButton = (s, gameId) => {
+  Object.defineProperty(
+    s.document.getElementById("task-buttons"),
+    "clientWidth",
+    { configurable: true, value: 800 },
+  );
+  s.window.dispatchEvent(new s.window.Event("resize"));
+  return s.document.querySelector(`.task-button[data-game="${gameId}"]`);
+};
+const openTaskManager = async (s) => {
+  s.document
+    .getElementById("taskbar")
+    .dispatchEvent(
+      new s.window.MouseEvent("contextmenu", { bubbles: true, clientY: 700 }),
+    );
+  await click(s.document.querySelector('[data-taskbar-action="task-manager"]'));
+  return s.document.querySelector('.xp-window[data-game="__task-manager"]');
+};
+const showDesktop = async (s) => {
+  s.document
+    .getElementById("taskbar")
+    .dispatchEvent(
+      new s.window.MouseEvent("contextmenu", { bubbles: true, clientY: 700 }),
+    );
+  await click(s.document.querySelector('[data-taskbar-action="show-desktop"]'));
+};
+const openControlPanelIcon = async (s, panel, action) => {
+  const icon = panel.querySelector(`[data-control-panel-action="${action}"]`);
+  icon.focus();
+  icon.dispatchEvent(new s.window.MouseEvent("dblclick", { bubbles: true }));
+  await settle();
+};
+const openClassicControlPanel = async (s) => {
+  clickStartAction(s, "controlPanel");
+  await settle();
+  const panel = s.document.querySelector(
+    '.xp-window[data-game="__control-panel"]',
+  );
+  panel.querySelector('[data-control-panel-action="classic"]').click();
+  await settle();
+  return panel;
+};
+
+// Like ReactOS (CShellBrowser::DoFolderOptions), Tools in an Explorer
+// window opens a Folder Options of that window, modal to it: the window is
+// disabled, and a press on it or on its taskbar button brings up its sheet.
+// Another window opens its own sheet, and stays on top. The sheet hides
+// while its window is minimized, and closes with it.
+test("Folder Options from Tools belongs to its window and disables only it, like XP", async () => {
   const s = await login(await loadShell());
   const notepad = await openNotepad(s);
   const editor = notepad.querySelector("textarea");
   const folder = await openMyDocuments(s);
   const folderOptions = await openFolderOptions(s);
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  expect(folder.classList.contains("active")).toBeFalse();
+  expect(folder.getAttribute("aria-disabled")).toBe("true");
+  // A press on the disabled window, on an item or on its close button,
+  // brings up its Folder Options.
+  await press(s, notepad.querySelector(".title-bar"));
+  expect(s.document.activeElement === editor).toBeTrue();
+  const item = folder.querySelector(".explorer-item");
+  await press(s, item);
+  expect(item.classList.contains("selected")).toBeFalse();
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  expect(layer(overlayOf(folderOptions))).toBeGreaterThan(layer(notepad));
+  expect(layer(folder)).toBeGreaterThan(layer(notepad));
+  await press(s, folder.querySelector(".close-btn"));
+  expect(folder.isConnected).toBeTrue();
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  // Tab stays in the sheet: from its last control it goes to its first.
+  folderOptions.querySelectorAll("button, input").forEach((control) =>
+    Object.defineProperty(control, "offsetParent", {
+      get: () => folderOptions,
+    }),
+  );
+  const cancel = folderOptions.querySelector('[data-action="cancel"]');
+  cancel.focus();
+  key(s, cancel, "Tab");
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  expect(s.document.activeElement === cancel).toBeFalse();
+  // Its taskbar button does the same.
+  await press(s, notepad.querySelector(".title-bar"));
+  await click(taskButton(s, "__my-documents"));
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  expect(folder.style.display === "none").toBeFalse();
+  // My Pictures opens its own Folder Options, and stays above My Documents.
   clickStartAction(s, "pictures");
   await settle();
   const pictures = s.document.querySelector(
     '.xp-window[data-game="__my-pictures"]',
   );
-  expect((await openFolderOptions(s, pictures)) === folderOptions).toBeTrue();
-  expect(s.document.querySelectorAll(".folder-options-dialog").length).toBe(1);
-  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
-  await press(s, folder.querySelector(".title-bar"));
-  folder.querySelector(".minimize-btn").click();
-  await settle();
-  expect(overlayOf(folderOptions).hidden).toBeTrue();
-  await openMyDocuments(s);
-  expect(overlayOf(folderOptions).hidden).toBeFalse();
-  // A press on the close button makes the window active, and it closes
-  // Folder Options with it. The next window below gets the keys.
-  await press(s, pictures.querySelector(".close-btn"));
-  await press(s, notepad.querySelector(".title-bar"));
-  await press(s, folder.querySelector(".close-btn"));
+  const picturesOptions = await openFolderOptions(s, pictures);
+  expect(picturesOptions === folderOptions).toBeFalse();
+  expect(s.document.querySelectorAll(".folder-options-dialog").length).toBe(2);
+  expect(picturesOptions.contains(s.document.activeElement)).toBeTrue();
+  expect(layer(pictures)).toBeGreaterThan(layer(folder));
+  await press(s, picturesOptions.querySelector('[data-action="cancel"]'));
+  expect(pictures.getAttribute("aria-disabled")).toBeNull();
+  expect(pictures.contains(s.document.activeElement)).toBeTrue();
+  expect(pictures.classList.contains("active")).toBeTrue();
+  // My Pictures is usable again: a press selects an item.
+  const picture = pictures.querySelector(".explorer-item");
+  await press(s, picture);
+  expect(picture.classList.contains("selected")).toBeTrue();
+  // Task Manager's End Task closes My Documents and its Folder Options.
+  const taskManager = await openTaskManager(s);
+  [...taskManager.querySelectorAll(".tm-tasks .tm-row")]
+    .find((row) => row.firstElementChild.textContent === "My Documents")
+    .click();
+  await click(taskManager.querySelector('[data-tm-command="end-task"]'));
   expect(folder.isConnected).toBeFalse();
   expect(folderOptions.isConnected).toBeFalse();
-  expect(s.document.activeElement === editor).toBeTrue();
-  // Folder Options opens again, from a new window.
+  expect(taskManager.contains(s.document.activeElement)).toBeTrue();
+  // A new My Documents opens a new Folder Options.
   const again = await openFolderOptions(s, await openMyDocuments(s));
-  expect(again.isConnected).toBeTrue();
   expect(again === folderOptions).toBeFalse();
+  expect(again.isConnected).toBeTrue();
+});
+
+// Like XP, a dialog that is active when it hides with its minimized
+// window gives the keys away (Wine's show_window with SW_HIDE). Show the
+// Desktop leaves no window, so the desktop gets them, and Escape does not
+// reach the hidden dialog.
+test("an active dialog that hides with its window gives the keys away, like XP", async () => {
+  const s = await login(await loadShell());
+  // My Documents opens before Notepad, so Show the Desktop hides Folder
+  // Options after every window is minimized.
+  const folder = await openMyDocuments(s);
+  const notepad = await openNotepad(s);
+  await press(s, folder.querySelector(".title-bar"));
+  const folderOptions = await openFolderOptions(s);
+  await press(s, folderOptions.querySelector(".title-bar"));
+  expect(folderOptions.classList.contains("active")).toBeTrue();
+  await showDesktop(s);
+  const icons = s.document.getElementById("desktop-icons");
+  expect(overlayOf(folderOptions).hidden).toBeTrue();
+  expect(s.document.activeElement === icons).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeFalse();
+  expect(folderOptions.classList.contains("active")).toBeFalse();
+  key(s, icons, "Escape");
+  await settle();
+  expect(folderOptions.isConnected).toBeTrue();
+  await showDesktop(s);
+  expect(overlayOf(folderOptions).hidden).toBeFalse();
+  expect(folder.style.display === "none").toBeFalse();
+});
+
+// Like XP, Folder Options from the Control Panel icon is a sheet with no
+// owner (Options_RunDLL). It gives the keys to the next window below it,
+// not to Control Panel. It stays when Control Panel is minimized or
+// closes, and opening it again brings up the same sheet.
+test("Folder Options from the Control Panel icon has no owner window, like XP", async () => {
+  const s = await login(await loadShell());
+  const panel = await openClassicControlPanel(s);
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  await press(s, panel.querySelector(".title-bar"));
+  await openControlPanelIcon(s, panel, "folder-options");
+  let folderOptions = s.document.querySelector(".folder-options-dialog");
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  await press(s, notepad.querySelector(".title-bar"));
+  await press(s, folderOptions.querySelector('[data-action="ok"]'));
+  expect(s.document.activeElement === editor).toBeTrue();
+  await press(s, panel.querySelector(".title-bar"));
+  await openControlPanelIcon(s, panel, "folder-options");
+  folderOptions = s.document.querySelector(".folder-options-dialog");
+  await press(s, panel.querySelector(".title-bar"));
+  expect(panel.contains(s.document.activeElement)).toBeTrue();
+  await openControlPanelIcon(s, panel, "folder-options");
+  expect(s.document.querySelectorAll(".folder-options-dialog").length).toBe(1);
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  await press(s, panel.querySelector(".minimize-btn"));
+  expect(overlayOf(folderOptions).hidden).toBeFalse();
+  clickStartAction(s, "controlPanel");
+  await settle();
+  await press(s, panel.querySelector(".close-btn"));
+  expect(panel.isConnected).toBeFalse();
+  expect(folderOptions.isConnected).toBeTrue();
+});
+
+// Like XP (can_activate_window), a dialog never gives the keys to a
+// minimized window: Taskbar and Start Menu Properties from a Control Panel
+// that is minimized gives them to the next window, Notepad.
+test("a dialog gives no keys to a minimized window, like XP", async () => {
+  const s = await login(await loadShell());
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  const panel = await openClassicControlPanel(s);
+  await openControlPanelIcon(s, panel, "taskbar-properties");
+  const properties = s.document.querySelector(".taskbar-properties-dialog");
+  expect(properties.contains(s.document.activeElement)).toBeTrue();
+  await press(s, panel.querySelector(".minimize-btn"));
+  expect(panel.style.display).toBe("none");
+  await press(s, properties.querySelector(".title-bar"));
+  await press(s, properties.querySelector('[data-action="cancel"]'));
+  expect(s.document.activeElement === editor).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeTrue();
+});
+
+// Like XP, a window that closes gives the keys to the next window or
+// modeless dialog below it: here Run, not Notepad below Run.
+test("a window that closes gives the keys to Run below it, like XP", async () => {
+  const s = await login(await loadShell());
+  const notepad = await openNotepad(s);
+  const run = await openRun(s);
+  const folder = await openMyDocuments(s);
+  await press(s, folder.querySelector(".close-btn"));
+  expect(folder.isConnected).toBeFalse();
+  expect(run.contains(s.document.activeElement)).toBeTrue();
+  expect(run.classList.contains("active")).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeFalse();
+  expect(layer(overlayOf(run))).toBeGreaterThan(layer(notepad));
+});
+
+// Like XP, only one window is active: a window whose modal dialog has the
+// keys, such as Notepad with About Notepad or Task Manager with Create New
+// Task, draws inactive, and active again when the dialog closes.
+test("a modal dialog draws its owner window inactive, like XP", async () => {
+  const s = await login(await loadShell());
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  await click(notepad.querySelector('[data-command="about"]'));
+  const about = lastDialog(s);
+  expect(about.contains(s.document.activeElement)).toBeTrue();
+  expect(about.classList.contains("active")).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeFalse();
+  expect(taskButton(s, "__notepad").classList.contains("active")).toBeTrue();
+  await press(s, about.querySelector('[data-action="ok"]'));
+  expect(s.document.activeElement === editor).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeTrue();
+  const taskManager = await openTaskManager(s);
+  await click(taskManager.querySelector('[data-tm-command="new-task"]'));
+  const newTask = s.document.querySelector(".run-dialog");
+  expect(newTask.classList.contains("active")).toBeTrue();
+  expect(taskManager.classList.contains("active")).toBeFalse();
+  await press(s, newTask.querySelector('[data-action="cancel"]'));
+  expect(taskManager.contains(s.document.activeElement)).toBeTrue();
+  expect(taskManager.classList.contains("active")).toBeTrue();
+});
+
+// Two modal dialogs never share a place: a modal dialog opens one layer
+// above the open ones, also after a lower one closed, so the one below
+// gets the keys when it closes. Items at the same place keep their order.
+// A dialog that New Task opens is in the topmost band of Task Manager,
+// like Wine.
+test("modal dialogs keep their own places in the z-order, like XP", async () => {
+  const s = await login(await loadShell());
+  const notepad = await openNotepad(s);
+  const taskManager = await openTaskManager(s);
+  const modal = (title) => {
+    const dialog = s.window.XPDialogs.createDialog({ title, modal: true });
+    const button = s.document.createElement("button");
+    dialog.body.append(button);
+    button.focus();
+    return dialog;
+  };
+  const first = modal("First");
+  const second = modal("Second");
+  first.close();
+  s.document.activeElement.blur();
+  const third = modal("Third");
+  expect(layer(overlayOf(third.el))).toBeGreaterThan(
+    layer(overlayOf(second.el)),
+  );
+  third.close();
+  await settle();
+  expect(second.el.contains(s.document.activeElement)).toBeTrue();
+  second.close();
+  await settle();
+  // Items at the same place keep their order in the walk.
+  const tried = [];
+  const item = (name) => ({
+    place: [2, 0],
+    giveKeys: () => tried.push(name) > 0,
+  });
+  s.window.XPShell.giveKeysBelow([Infinity, 0], [item("a"), item("b")]);
+  expect(tried).toEqual(["a"]);
+  // The error box of New Task is in the band of Task Manager.
+  await press(s, taskManager.querySelector(".title-bar"));
+  await click(taskManager.querySelector('[data-tm-command="new-task"]'));
+  const input = s.document.querySelector(".run-dialog .shell-dialog-input");
+  input.value = "nosuchprogram";
+  key(s, input, "Enter");
+  await settle();
+  const error = lastDialog(s);
+  expect(error.contains(s.document.activeElement)).toBeTrue();
+  const errorItem = s.window.XPDialogs.dialogItems().find(
+    (entry) => entry.el === error,
+  );
+  expect(errorItem.place[0]).toBe(1);
+  expect(notepad.isConnected).toBeTrue();
 });
 
 // Like XP, the keys of a dialog or a window that goes away go to the next

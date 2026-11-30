@@ -1080,6 +1080,16 @@ const focusWindow = (gameId) => {
   const win = openWindows.get(gameId);
   if (!win) return;
 
+  // A window that its modal dialog disables, such as an Explorer window
+  // with its Folder Options, comes to the top, and the dialog takes the
+  // keys, like XP.
+  const blocker = win.disabledBy;
+  if (blocker) {
+    activateWindow(win);
+    blocker.activate();
+    return;
+  }
+
   // Every pointerdown inside a window lands here. When it is already the
   // active top window, the stacking, volumes and taskbar are current, so skip
   // the restack and taskbar rebuild and only hand focus to the application.
@@ -1142,11 +1152,18 @@ const giveKeysInWindow = (win, target) => {
 // others. In each band, the item used last has the highest layer.
 const windowPlace = (win) => [win.alwaysOnTop ? 1 : 0, win.zIndex];
 const isBelow = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
-// The windows that can take the keys: the open windows that are not
-// minimized. Each gives the keys to its control when it becomes active.
+// Like Wine's can_activate_window: a minimized window cannot take the
+// keys. A window that its modal dialog disables gives them to the dialog
+// (focusWindow), which is above it.
+const canTakeKeys = (gameId) => {
+  const win = openWindows.get(gameId);
+  return !!win && !win.minimized;
+};
+// The windows that can take the keys. Each gives the keys to its control
+// when it becomes active.
 const openWindowItems = () =>
   [...openWindows.values()]
-    .filter((win) => !win.minimized)
+    .filter((win) => canTakeKeys(win.gameId))
     .map((win) => ({
       place: windowPlace(win),
       giveKeys: () => {
@@ -1159,11 +1176,13 @@ const openWindowItems = () =>
 // so a normal item never gives the keys to it while an item below can take
 // them. Only then does the walk start again at the top. Items are
 // { place, giveKeys }, and giveKeys returns true when the item took the
-// keys. It returns false when no item takes them.
-const giveKeysBelow = (place, items = []) => {
-  const zOrder = [...openWindowItems(), ...items].sort((a, b) =>
-    isBelow(a.place, b.place) ? 1 : -1,
-  );
+// keys. It returns false when no item takes them. Items at the same place
+// keep their order.
+const giveKeysBelow = (place, items) => {
+  const zOrder = [...openWindowItems(), ...items].sort((a, b) => {
+    if (isBelow(a.place, b.place)) return 1;
+    return isBelow(b.place, a.place) ? -1 : 0;
+  });
   return [
     ...zOrder.filter((item) => isBelow(item.place, place)),
     ...zOrder,
@@ -1176,14 +1195,54 @@ window.XPShell = {
   // as Task Manager's, is in the band of the topmost windows.
   isTopmost: (gameId) => !!openWindows.get(gameId)?.alwaysOnTop,
   giveKeysBelow,
+  canTakeKeys,
   // A dialog whose control that had the keys is gone gives them to its owner
-  // window, like XP. It returns false when that window is closed.
+  // window, like XP. It returns false when that window cannot take them.
   giveKeysToWindow: (gameId) => {
-    if (!openWindows.has(gameId)) return false;
+    if (!canTakeKeys(gameId)) return false;
     focusWindow(gameId);
     return true;
   },
+  // A modal dialog that disables only its owner window, like XP's
+  // property sheets. The other windows stay usable. Like EnableWindow, the
+  // window is disabled or not: the dialog enables it again when it closes.
+  disableWindow: (gameId, dialog) => {
+    const win = openWindows.get(gameId);
+    win.disabledBy = dialog;
+    win.el.setAttribute("aria-disabled", "true");
+  },
+  enableWindow: (gameId) => {
+    const win = openWindows.get(gameId);
+    win.disabledBy = null;
+    win.el.removeAttribute("aria-disabled");
+  },
 };
+
+// A press on a disabled window never reaches it, like XP: the window comes
+// to the top and its modal dialog takes the keys. Its controls, caption
+// buttons and edges do nothing.
+[
+  "pointerdown",
+  "mousedown",
+  "click",
+  "dblclick",
+  "contextmenu",
+  "auxclick",
+].forEach((type) =>
+  document.addEventListener(
+    type,
+    (event) => {
+      const win = openWindows.get(
+        event.target.closest?.(".xp-window[data-game]")?.dataset.game,
+      );
+      if (!win?.disabledBy) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (type === "pointerdown") focusWindow(win.gameId);
+    },
+    true,
+  ),
+);
 
 // Makes a window the active one, like XP's foreground window: on top, with
 // the active task button, the title and the sound. It does not move the keys.
@@ -1279,10 +1338,15 @@ const setWindowTopmost = (gameId, topmost) => {
   setWindowLayer(win, win.zIndex);
 };
 
-// The window that goes away, if any, gives the keys to the next window
-// below it, like XP. Else the top window gets them.
+// The window that goes away, if any, gives the keys to the next window or
+// modeless dialog below it, like XP. Else the top one gets them.
 const focusTopWindow = (from = null) => {
-  if (!giveKeysBelow(from ? windowPlace(from) : [Infinity, 0])) {
+  if (
+    !giveKeysBelow(
+      from ? windowPlace(from) : [Infinity, 0],
+      XPDialogs.dialogItems(),
+    )
+  ) {
     focusedGameId = null;
     applyFocusVolumes();
     renderTaskButtons();
@@ -1445,11 +1509,10 @@ const animateCaption = (
 };
 
 // Like XP, the dialogs that a window owns hide while the window is
-// minimized, and show again when it is restored.
+// minimized, and show again when it is restored. An active one gives the
+// keys to the next window when it hides.
 const showOwnedDialogs = (win) =>
-  ownedDialogsOf(win.gameId).forEach(
-    (overlay) => (overlay.hidden = win.minimized),
-  );
+  XPDialogs.showOwnedDialogs(win.gameId, !win.minimized);
 
 const minimizeWindow = (gameId, { animate = false } = {}) => {
   const win = openWindows.get(gameId);
@@ -1515,8 +1578,10 @@ const minimizeAllWindows = () => {
   openWindows.forEach((win) => {
     win.minimized = true;
     win.el.style.display = "none";
-    showOwnedDialogs(win);
   });
+  // Every window is minimized before their dialogs hide, so an active
+  // dialog gives the keys to no minimized window.
+  openWindows.forEach(showOwnedDialogs);
   focusedGameId = null;
   applyFocusVolumes();
   renderTaskButtons();
@@ -2035,13 +2100,17 @@ document.addEventListener(
 // The desktop and the taskbar are no windows. When they take the keys, no
 // window is active, like XP. The last active window keeps its sound. A
 // modeless dialog, such as Run, is a window of its own: when it takes the
-// keys, the windows draw inactive too. A dialog with an owner window keeps
-// that window on its taskbar button, but the window draws inactive.
+// keys, the windows draw inactive too. A dialog with an owner window, and a
+// modal dialog of a window, such as About Notepad, keeps that window on its
+// taskbar button, but the window draws inactive, like XP's WM_NCACTIVATE.
 document.addEventListener(
   "focusin",
   (event) => {
+    const overlay = event.target.closest(".xp-dialog-overlay");
     const modeless = event.target.closest(".xp-dialog-modeless");
-    const owner = openWindows.get(modeless?.dataset.owner);
+    const owner = openWindows.get(
+      overlay?.dataset.owner || overlay?.dataset.ownerWindow,
+    );
     if (owner) {
       if (owner.gameId !== focusedGameId) activateWindow(owner);
       owner.el.classList.remove("active");

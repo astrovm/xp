@@ -2402,14 +2402,18 @@ fs.registerFolderHandler((folder) =>
 
 // XP's Folder Options, from Tools in Explorer and from Control Panel. It
 // shows only the View tab, and in it only the setting that the simulation
-// has: "Hide extensions for known file types". XP opens one Folder Options
-// dialog, and opening it again brings it to the top. The window that opens
-// it owns it, like XP: the dialog hides while that window is minimized, and
-// closes with it.
-let folderOptionsDialog = null;
-const openFolderOptions = (owner) => {
-  if (folderOptionsDialog) {
-    folderOptionsDialog.activate();
+// has: "Hide extensions for known file types". Like ReactOS, Tools in a
+// window opens a sheet of that window (CShellBrowser::DoFolderOptions in
+// browseui/shellbrowser.cpp): the window is disabled while it is open, the
+// sheet hides while the window is minimized, and it closes with the window.
+// The Control Panel icon opens one sheet of its own, with no owner
+// (Options_RunDLL in shell32/dialogs/folder_options.cpp). Opening a sheet
+// again brings it to the top.
+const folderOptionsDialogs = new Map();
+const openFolderOptions = (owner = null) => {
+  const open = folderOptionsDialogs.get(owner);
+  if (open) {
+    open.activate();
     return;
   }
   const dialog = XPDialogs.createDialog({
@@ -2417,9 +2421,11 @@ const openFolderOptions = (owner) => {
     modal: false,
     help: true,
     owner,
+    disablesOwner: !!owner,
+    standalone: !owner,
   });
-  folderOptionsDialog = dialog;
-  dialog.onResult(() => (folderOptionsDialog = null));
+  folderOptionsDialogs.set(owner, dialog);
+  dialog.onResult(() => folderOptionsDialogs.delete(owner));
   dialog.el.classList.add("folder-options-dialog");
   dialog.body.innerHTML = `
     <div class="taskbar-properties-tabs" role="tablist">

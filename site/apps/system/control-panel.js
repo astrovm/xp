@@ -224,7 +224,7 @@ export const createControlPanel = (context) => {
       desktop: () => openDisplayTab("desktop"),
       "screen-saver": () => openDisplayTab("saver"),
       resolution: () => openDisplayTab("settings"),
-      "folder-options": () => openFolderOptions(win.gameId),
+      "folder-options": () => openFolderOptions(),
       "taskbar-properties": openTaskbarProperties,
       "date-time": openDateTimeProperties,
       back: () => {
