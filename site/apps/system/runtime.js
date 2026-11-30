@@ -885,7 +885,7 @@ export const createSystemRuntime = (context) => {
             if (command === "refresh") renderExplorerItems(win);
 
             if (command === "about-windows") openAboutWindows();
-            if (command === "folder-options") openFolderOptions();
+            if (command === "folder-options") openFolderOptions(win.gameId);
             return;
           }
           const subcommandButton = event.target.closest(

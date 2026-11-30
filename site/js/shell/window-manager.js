@@ -1137,28 +1137,51 @@ const giveKeysInWindow = (win, target) => {
   target.focus({ preventScroll: true });
 };
 
-// The top window that is not minimized: the next window in XP's z-order.
-const topOpenWindow = () => {
-  let top = null;
-  openWindows.forEach((win) => {
-    if (!win.minimized && (!top || win.zIndex > top.zIndex)) top = win;
-  });
-  return top;
+// A place in XP's z-order, as [band, layer]. The topmost windows, such as
+// Task Manager with Always On Top, are in the upper band, above all the
+// others. In each band, the item used last has the highest layer.
+const windowPlace = (win) => [win.alwaysOnTop ? 1 : 0, win.zIndex];
+const isBelow = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+// The windows that can take the keys: the open windows that are not
+// minimized. Each gives the keys to its control when it becomes active.
+const openWindowItems = () =>
+  [...openWindows.values()]
+    .filter((win) => !win.minimized)
+    .map((win) => ({
+      place: windowPlace(win),
+      giveKeys: () => {
+        focusWindow(win.gameId);
+        return true;
+      },
+    }));
+// Like Wine's activate_other_window, the first item below the place of the
+// item that goes away takes the keys. A topmost window is above the others,
+// so a normal item never gives the keys to it while an item below can take
+// them. Only then does the walk start again at the top. Items are
+// { place, giveKeys }, and giveKeys returns true when the item took the
+// keys. It returns false when no item takes them.
+const giveKeysBelow = (place, items = []) => {
+  const zOrder = [...openWindowItems(), ...items].sort((a, b) =>
+    isBelow(a.place, b.place) ? 1 : -1,
+  );
+  return [
+    ...zOrder.filter((item) => isBelow(item.place, place)),
+    ...zOrder,
+  ].some((item) => item.giveKeys());
 };
 
 window.XPShell = {
   ...window.XPShell,
-  // True for an element in a minimized window, which cannot take the keys
-  // back from a dialog, like XP.
-  isMinimized: (element) =>
-    !!openWindows.get(element.closest(".xp-window[data-game]")?.dataset.game)
-      ?.minimized,
-  // The layer of the top window and a call that gives it the keys, or null.
-  topWindow: () => {
-    const win = topOpenWindow();
-    return (
-      win && { layer: win.zIndex, giveKeys: () => focusWindow(win.gameId) }
-    );
+  // The z-order for the dialogs. A dialog that a topmost window owns, such
+  // as Task Manager's, is in the band of the topmost windows.
+  isTopmost: (gameId) => !!openWindows.get(gameId)?.alwaysOnTop,
+  giveKeysBelow,
+  // A dialog whose control that had the keys is gone gives them to its owner
+  // window, like XP. It returns false when that window is closed.
+  giveKeysToWindow: (gameId) => {
+    if (!openWindows.has(gameId)) return false;
+    focusWindow(gameId);
+    return true;
   },
 };
 
@@ -1256,11 +1279,10 @@ const setWindowTopmost = (gameId, topmost) => {
   setWindowLayer(win, win.zIndex);
 };
 
-const focusTopWindow = () => {
-  const topWin = topOpenWindow();
-  if (topWin) {
-    focusWindow(topWin.gameId);
-  } else {
+// The window that goes away, if any, gives the keys to the next window
+// below it, like XP. Else the top window gets them.
+const focusTopWindow = (from = null) => {
+  if (!giveKeysBelow(from ? windowPlace(from) : [Infinity, 0])) {
     focusedGameId = null;
     applyFocusVolumes();
     renderTaskButtons();
@@ -1452,7 +1474,7 @@ const minimizeWindow = (gameId, { animate = false } = {}) => {
 
   if (focusedGameId === gameId) {
     focusedGameId = null;
-    focusTopWindow();
+    focusTopWindow(win);
   } else {
     // The window that has the sound while the desktop has the keys goes
     // quiet.
@@ -1618,6 +1640,9 @@ const closeGameWindow = (gameId, { skipBeforeClose = false } = {}) => {
         return closeGameWindow(gameId, { skipBeforeClose: true });
       });
   }
+  // Like XP, a window that closes destroys the windows that it owns first,
+  // such as Folder Options of an Explorer window.
+  XPDialogs.closeOwnedDialogs(gameId);
   // A closed window drops its caption without changing.
   win.windowAnimation?.cancel();
   persistWindowPlacement(win);
@@ -1633,7 +1658,7 @@ const closeGameWindow = (gameId, { skipBeforeClose = false } = {}) => {
 
   if (focusedGameId === gameId) {
     focusedGameId = null;
-    focusTopWindow();
+    focusTopWindow(win);
   } else {
     renderTaskButtons();
   }

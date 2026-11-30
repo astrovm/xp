@@ -296,7 +296,8 @@ test("the window or the question that Run starts takes the keys, like XP", async
   await click((await newTask()).querySelector('[data-action="cancel"]'));
   expect(has(taskManager)).toBeTrue();
   // The warning, the new Run or the window that New Task starts takes the
-  // keys, not Task Manager behind it.
+  // keys, not Task Manager behind it. When they close, the next window
+  // below them gets the keys: Notepad, not the topmost Task Manager.
   const startTask = async (command) => {
     const input = (await newTask()).querySelector(".shell-dialog-input");
     input.value = command;
@@ -307,13 +308,13 @@ test("the window or the question that Run starts takes the keys, like XP", async
   expect(lastDialog(s).textContent).toContain("does not exist");
   expect(has(lastDialog(s))).toBeTrue();
   await click(lastDialog(s).querySelector('[data-action="ok"]'));
-  expect(has(taskManager)).toBeTrue();
+  expect(s.document.activeElement === editor).toBeTrue();
   await startTask("run");
   const runFromTask = s.document.querySelector(".run-dialog");
   expect(runFromTask.querySelector(".title-text").textContent).toBe("Run");
   expect(has(runFromTask)).toBeTrue();
   await click(runFromTask.querySelector('[data-action="cancel"]'));
-  expect(windowOf("__notepad").classList.contains("active")).toBeFalse();
+  expect(s.document.activeElement === editor).toBeTrue();
   await startTask("notepad");
   expect(windowOf("__notepad").classList.contains("active")).toBeTrue();
   expect(s.document.activeElement === editor).toBeTrue();
@@ -353,10 +354,10 @@ const press = async (s, element) => {
   element.click();
   await settle();
 };
-const openFolderOptions = async (s) => {
-  const folder = s.document.querySelector(
-    '.xp-window[data-game="__my-documents"]',
-  );
+const openFolderOptions = async (
+  s,
+  folder = s.document.querySelector('.xp-window[data-game="__my-documents"]'),
+) => {
   folder.querySelector('[data-explorer-menu="tools"]').click();
   await click(folder.querySelector('[data-explorer-command="folder-options"]'));
   return s.document.querySelector(".folder-options-dialog");
@@ -469,30 +470,136 @@ test("a dialog that closes while it is not active leaves the keys where they are
   expect(notepad.classList.contains("active")).toBeTrue();
 });
 
-// Like XP, a minimized owner cannot take the keys back. The next window in
-// z-order gets them, or else the desktop.
-test("a dialog whose owner is minimized gives the keys to the next window, like XP", async () => {
-  let s = await login(await loadShell());
-  const minimizeAndClose = async (folder) => {
-    const folderOptions = await openFolderOptions(s);
-    folder.querySelector(".minimize-btn").click();
-    await settle();
-    await press(s, folderOptions.querySelector(".title-bar"));
-    expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
-    await press(s, folderOptions.querySelector('[data-action="ok"]'));
-    expect(folderOptions.isConnected).toBeFalse();
-    expect(folder.contains(s.document.activeElement)).toBeFalse();
-    expect(folder.classList.contains("active")).toBeFalse();
-  };
-  const folder = await openMyDocuments(s);
-  await minimizeAndClose(folder);
-  expect(s.document.activeElement.id).toBe("desktop-icons");
-  s = await login(await loadShell());
+// Like XP, Folder Options belongs to the window that opened it: it hides
+// while that window is minimized, and closes with it. XP opens one Folder
+// Options, so a second Explorer window brings the open one to the top.
+test("Folder Options hides with its window and closes with it, like XP", async () => {
+  const s = await login(await loadShell());
   const notepad = await openNotepad(s);
   const editor = notepad.querySelector("textarea");
-  await minimizeAndClose(await openMyDocuments(s));
+  const folder = await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s);
+  clickStartAction(s, "pictures");
+  await settle();
+  const pictures = s.document.querySelector(
+    '.xp-window[data-game="__my-pictures"]',
+  );
+  expect((await openFolderOptions(s, pictures)) === folderOptions).toBeTrue();
+  expect(s.document.querySelectorAll(".folder-options-dialog").length).toBe(1);
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  await press(s, folder.querySelector(".title-bar"));
+  folder.querySelector(".minimize-btn").click();
+  await settle();
+  expect(overlayOf(folderOptions).hidden).toBeTrue();
+  await openMyDocuments(s);
+  expect(overlayOf(folderOptions).hidden).toBeFalse();
+  // A press on the close button makes the window active, and it closes
+  // Folder Options with it. The next window below gets the keys.
+  await press(s, pictures.querySelector(".close-btn"));
+  await press(s, notepad.querySelector(".title-bar"));
+  await press(s, folder.querySelector(".close-btn"));
+  expect(folder.isConnected).toBeFalse();
+  expect(folderOptions.isConnected).toBeFalse();
   expect(s.document.activeElement === editor).toBeTrue();
-  expect(notepad.classList.contains("active")).toBeTrue();
+  // Folder Options opens again, from a new window.
+  const again = await openFolderOptions(s, await openMyDocuments(s));
+  expect(again.isConnected).toBeTrue();
+  expect(again === folderOptions).toBeFalse();
+});
+
+// Like XP, the keys of a dialog or a window that goes away go to the next
+// window below it. A topmost window, such as Task Manager with Always On
+// Top, is above all the others, so it gets them only when no window below
+// can take them. A dialog that Task Manager owns gives them back to it.
+test("the keys go to the window below, not to a topmost Task Manager, like XP", async () => {
+  const s = await login(await loadShell());
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  const folder = await openMyDocuments(s);
+  s.document
+    .getElementById("taskbar")
+    .dispatchEvent(
+      new s.window.MouseEvent("contextmenu", { bubbles: true, clientY: 700 }),
+    );
+  await click(s.document.querySelector('[data-taskbar-action="task-manager"]'));
+  const taskManager = s.document.querySelector(
+    '.xp-window[data-game="__task-manager"]',
+  );
+  expect(taskManager.style.zIndex).toBe("6800");
+  const has = (element) => element.contains(s.document.activeElement);
+  expect(has(taskManager)).toBeTrue();
+  // A window that closes: My Documents, then Notepad below it.
+  await press(s, folder.querySelector(".title-bar"));
+  await press(s, folder.querySelector(".close-btn"));
+  expect(s.document.activeElement === editor).toBeTrue();
+  // Run from Start, then Cancel.
+  await press(s, taskManager.querySelector(".title-bar"));
+  await press(s, (await openRun(s)).querySelector('[data-action="cancel"]'));
+  expect(s.document.activeElement === editor).toBeTrue();
+  const startTask = async (command) => {
+    await press(s, taskManager.querySelector(".title-bar"));
+    await click(taskManager.querySelector('[data-tm-command="new-task"]'));
+    const input = s.document.querySelector(".run-dialog .shell-dialog-input");
+    input.value = command;
+    key(s, input, "Enter");
+    await settle();
+  };
+  // New Task, then the warning of `explorer C:\nosuch`, then OK.
+  await startTask("explorer C:\\nosuch");
+  expect(has(lastDialog(s))).toBeTrue();
+  await press(s, lastDialog(s).querySelector('[data-action="ok"]'));
+  expect(s.document.activeElement === editor).toBeTrue();
+  // New Task, then the Run of `run`, then Escape.
+  await startTask("run");
+  const run = s.document.querySelector(".run-dialog");
+  expect(has(run)).toBeTrue();
+  key(s, run.querySelector(".shell-dialog-input"), "Escape");
+  await settle();
+  expect(s.document.activeElement === editor).toBeTrue();
+  // New Task gives the keys back to Task Manager, its owner.
+  await press(s, taskManager.querySelector(".title-bar"));
+  await click(taskManager.querySelector('[data-tm-command="new-task"]'));
+  await press(
+    s,
+    s.document.querySelector('.run-dialog [data-action="cancel"]'),
+  );
+  expect(has(taskManager)).toBeTrue();
+  // With no other window, the topmost Task Manager gets them.
+  await press(s, notepad.querySelector(".close-btn"));
+  await press(s, (await openRun(s)).querySelector('[data-action="cancel"]'));
+  expect(has(taskManager)).toBeTrue();
+});
+
+// Like XP, a dialog whose control that had the keys is gone gives them to
+// its owner window, not to the window used last.
+test("a dialog whose control is gone gives the keys to its owner window, like XP", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const notepad = await openNotepad(s);
+  const file = fs.createFile(fs.MY_DOCUMENTS, "note.txt", { content: "x" });
+  const folder = await openMyDocuments(s);
+  const item = [...folder.querySelectorAll(".explorer-item")].find((element) =>
+    element.textContent.includes("note"),
+  );
+  item.focus();
+  await settle();
+  const dialog = s.window.XPDialogs.createDialog({
+    title: "Copying",
+    modal: false,
+  });
+  await settle();
+  // The program removes the file, and its item with it.
+  fs.remove(file.id);
+  await settle();
+  expect(item.isConnected).toBeFalse();
+  await press(s, notepad.querySelector(".title-bar"));
+  await press(s, dialog.el.querySelector(".title-bar"));
+  expect(dialog.el.classList.contains("active")).toBeTrue();
+  dialog.close();
+  await settle();
+  expect(folder.classList.contains("active")).toBeTrue();
+  expect(folder.contains(s.document.activeElement)).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeFalse();
 });
 
 // XP gives the keys of a dialog with no owner, such as Run, to the next
@@ -750,15 +857,13 @@ test("a closing dialog gives the keys to the dialog used last, not to the newest
   const folder = s.document.querySelector(
     '.xp-window[data-game="__my-documents"]',
   );
+  const properties = await openProperties(s);
   folder.querySelector('[data-explorer-menu="tools"]').click();
   await click(folder.querySelector('[data-explorer-command="folder-options"]'));
   const folderOptions = s.document.querySelector(".folder-options-dialog");
-  await click(folder.querySelector(".close-btn"));
-  expect(folderOptions.isConnected).toBeTrue();
-  const properties = await openProperties(s);
-  folderOptions.querySelector("button").focus();
+  properties.querySelector("button").focus();
   await settle();
   await click((await openRun(s)).querySelector('[data-action="cancel"]'));
-  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
-  expect(properties.contains(s.document.activeElement)).toBeFalse();
+  expect(properties.contains(s.document.activeElement)).toBeTrue();
+  expect(folderOptions.contains(s.document.activeElement)).toBeFalse();
 });

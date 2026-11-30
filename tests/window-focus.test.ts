@@ -395,6 +395,34 @@ test("a window gives the keys back to the iframe that had them", async () => {
   expect(s.document.activeElement === frame).toBeTrue();
 });
 
+// A click into a game's iframe makes its window the active one, so a
+// dialog that was active draws inactive. When it closes, the keys stay.
+test("a click into an iframe makes a dialog inactive, like XP", async () => {
+  const { s, docs, pictures, activate } = await twoWindows();
+  activate(docs);
+  await settle();
+  const dialog = s.window.XPDialogs.createDialog({
+    title: "Copying",
+    modal: false,
+  });
+  await settle();
+  expect(dialog.el.classList.contains("active")).toBeTrue();
+  const frame = s.document.createElement("iframe");
+  pictures.querySelector(".explorer-main").appendChild(frame);
+  Object.defineProperty(s.document, "activeElement", {
+    configurable: true,
+    get: () => frame,
+  });
+  s.window.dispatchEvent(new s.window.Event("blur"));
+  delete s.document.activeElement;
+  expect(dialog.el.classList.contains("active")).toBeFalse();
+  expect(pictures.classList.contains("active")).toBeTrue();
+  dialog.close();
+  await settle();
+  expect(pictures.classList.contains("active")).toBeTrue();
+  expect(docs.classList.contains("active")).toBeFalse();
+});
+
 // Like XP, a dialog that closes while another window is active does not
 // bring its window back to the top. The window keeps the control that had
 // the keys, and gives it the keys when it becomes active again.

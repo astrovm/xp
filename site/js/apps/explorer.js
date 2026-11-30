@@ -2403,9 +2403,11 @@ fs.registerFolderHandler((folder) =>
 // XP's Folder Options, from Tools in Explorer and from Control Panel. It
 // shows only the View tab, and in it only the setting that the simulation
 // has: "Hide extensions for known file types". XP opens one Folder Options
-// dialog, and opening it again brings it to the top.
+// dialog, and opening it again brings it to the top. The window that opens
+// it owns it, like XP: the dialog hides while that window is minimized, and
+// closes with it.
 let folderOptionsDialog = null;
-const openFolderOptions = () => {
+const openFolderOptions = (owner) => {
   if (folderOptionsDialog) {
     folderOptionsDialog.activate();
     return;
@@ -2414,6 +2416,7 @@ const openFolderOptions = () => {
     title: "Folder Options",
     modal: false,
     help: true,
+    owner,
   });
   folderOptionsDialog = dialog;
   dialog.onResult(() => (folderOptionsDialog = null));

@@ -409,6 +409,12 @@
     dialogStack
       .filter((entry) => !entry.modal)
       .forEach((entry) => entry.close());
+  // Like XP, a window that closes destroys the dialogs that it owns, such as
+  // Folder Options of an Explorer window.
+  const closeOwnedDialogs = (gameId) =>
+    dialogStack
+      .filter((entry) => entry.el.parentElement.dataset.owner === gameId)
+      .forEach((entry) => entry.close());
 
   // Only the dialog that has the keys draws active, like XP. A window or the
   // desktop that takes the keys makes every dialog draw inactive.
@@ -423,6 +429,12 @@
     },
     true,
   );
+  // A click into a game's iframe fires no focusin in the page, only a blur
+  // of the page. The game's window is then the active one, so every dialog
+  // draws inactive too.
+  window.addEventListener("blur", () => {
+    if (document.activeElement.tagName === "IFRAME") showActiveDialog(null);
+  });
 
   // ---- Core primitive ----
 
@@ -705,6 +717,10 @@
     // to it. A dialog from the Start menu or the taskbar, such as Run, has
     // no owner, like XP.
     const owned = !!previouslyFocused.closest(".xp-window, #desktop-icons");
+    // The window that owns the dialog: the one it names, else the one with
+    // the keys at its open.
+    const ownerWindow =
+      owner ?? previouslyFocused.closest(".xp-window[data-game]")?.dataset.game;
 
     const overlay = document.createElement("div");
     overlay.className = "xp-dialog-overlay";
@@ -766,45 +782,54 @@
 
     let resultCallback = null;
 
+    // The dialog's place in XP's z-order, as [band, layer]. A dialog that
+    // a topmost window owns, such as Task Manager's, is in the band of the
+    // topmost windows. A modal dialog is above the others in its band.
+    const place = () => [
+      globalThis.XPShell?.isTopmost(ownerWindow) ? 1 : 0,
+      Number(overlay.style.zIndex),
+    ];
+
     // Like XP, only a dialog that is the active one when it closes moves
     // the keys. A dialog that closes while a window or another dialog is
     // active, such as New Task after the command started a window, leaves
     // them where they are. The active dialog gives them to its owner, at
-    // the control that had them, when the owner can take them: it is still
-    // open, not hidden and not minimized. Else, and for a dialog with no
-    // owner, the top item gets them: the window or modeless dialog that was
-    // used last, like the next window in XP's z-order. The Start button,
-    // and then the desktop, get them only when there is no such item. This
-    // is activate_other_window of Wine's win32u/window.c.
+    // the control that had them, or else to the owner window, when it is
+    // still open and not hidden. Else, and for a dialog with no owner, the
+    // next item below it in z-order gets them: a window or a modeless
+    // dialog. A topmost window, such as Task Manager, gets them only when
+    // nothing below can take them. The Start button, and then the desktop,
+    // get them only when there is no such item. This is
+    // activate_other_window of Wine's win32u/window.c.
     const giveKeysTo = (element) => {
       if (
         element === document.body ||
         !element.isConnected ||
-        element.closest("[hidden]") ||
-        globalThis.XPShell?.isMinimized(element)
+        element.closest("[hidden]")
       )
         return false;
       element.focus();
       return document.activeElement === element;
     };
-    const giveKeysToTopItem = () => {
-      const layer = (entry) => Number(entry.el.parentElement.style.zIndex);
-      const dialogTop = dialogStack
+    const dialogItems = () =>
+      dialogStack
         .filter((entry) => !entry.el.parentElement.hidden)
-        .reduce(
-          (top, entry) => (!top || layer(entry) > layer(top) ? entry : top),
-          null,
-        );
-      const windowTop = globalThis.XPShell?.topWindow();
-      if (windowTop && (!dialogTop || windowTop.layer > layer(dialogTop))) {
-        windowTop.giveKeys();
-        return true;
-      }
-      return !!dialogTop && takeDialogKeys(dialogTop);
-    };
-    const giveKeysBack = () => {
-      if (owned && giveKeysTo(previouslyFocused)) return;
-      if (giveKeysToTopItem() || giveKeysTo(previouslyFocused)) return;
+        .map((entry) => ({
+          place: entry.place(),
+          giveKeys: () => takeDialogKeys(entry),
+        }));
+    const giveKeysBack = (closedPlace) => {
+      if (
+        owned &&
+        (giveKeysTo(previouslyFocused) ||
+          globalThis.XPShell?.giveKeysToWindow(ownerWindow))
+      )
+        return;
+      if (
+        globalThis.XPShell?.giveKeysBelow(closedPlace, dialogItems()) ||
+        giveKeysTo(previouslyFocused)
+      )
+        return;
       document.getElementById("desktop-icons").focus();
     };
 
@@ -812,6 +837,7 @@
       el,
       body,
       modal,
+      place,
       lastFocused: null,
       defaultButton: null,
       accessKeys: new Map(),
@@ -821,12 +847,13 @@
       close(result = null) {
         if (!dialogStack.includes(dialog)) return;
         const active = el.classList.contains("active");
+        const closedPlace = place();
         dialogStack.splice(dialogStack.indexOf(dialog), 1);
         overlay.remove();
         if (!dialogStack.length) {
           document.removeEventListener("keydown", handleGlobalKeydown, true);
         }
-        if (active) giveKeysBack();
+        if (active) giveKeysBack(closedPlace);
         if (resultCallback) resultCallback(result);
       },
       cancel: onCancel || (() => dialog.close(null)),
@@ -2646,6 +2673,7 @@
     shortcutKeyOf,
     isModalOpen,
     closeModelessDialogs,
+    closeOwnedDialogs,
     isComposingKey,
     ITEM_DRAG_TYPE,
     takesItemDrag,
