@@ -1904,6 +1904,32 @@ test("START waits for and maximizes a Desktop game, like an XP shortcut", async 
   expect(windowOf(s, "bike-mania")).toBe(game);
 });
 
+// A shortcut to a system window opens it like a shortcut to a game: START
+// /MAX maximizes the new window, and /WAIT waits for it.
+test("START waits for and maximizes the window of a shortcut to the Recycle Bin or My Computer", async () => {
+  const h = await openCommandPrompt();
+  const { s } = h;
+  const fs = s.window.VirtualFS;
+  fs.createFile(fs.DESKTOP, "Shortcut to Recycle Bin.game", {
+    app: "__recycle-bin",
+  });
+  fs.createFile(fs.DESKTOP, "Shortcut to My Computer.game", {
+    app: "__my-computer",
+  });
+  await h.enter("cd Desktop");
+  await h.enter('start /max "Shortcut to Recycle Bin.game"');
+  await settle();
+  expect(
+    windowOf(s, "__recycle-bin").classList.contains("maximized"),
+  ).toBeTrue();
+  await h.enter('start /wait "Shortcut to My Computer.game"');
+  await settle();
+  expect(windowOf(s, "__my-computer")).not.toBeNull();
+  expect(h.input.disabled).toBeTrue();
+  await closeWindow(s, "__my-computer");
+  expect(h.input.disabled).toBeFalse();
+});
+
 // Issue #276. Two STARTs that run before the program has loaded each act
 // only on the window that their own launch opens, like XP's START and the
 // process that it creates.

@@ -172,7 +172,7 @@ describe("desktop", () => {
     expect(b.classList.contains("selected")).toBeFalse();
   });
 
-  test("the New submenu lists Folder, then the file types by name, like XP", async () => {
+  test("the New submenu lists Folder, Bitmap Image, Text Document and Upload from Computer, in that order", async () => {
     const s = await login(await loadShell());
     const submenu = [...openMenu(s).querySelectorAll(".context-parent")]
       .find(
@@ -235,17 +235,82 @@ describe("desktop", () => {
     expect(s.document.activeElement).toBe(icons.at(-1));
   });
 
-  test("selects a range from the selection anchor with Shift-click", async () => {
+  test("Shift selects the rectangle from the selection mark, like XP's icon view", async () => {
     const s = await login(await loadShell());
     const icons = [...s.document.querySelectorAll(".desktop-icon")];
+    // Happy DOM has no layout: the icons stand in columns of three.
+    icons.forEach((icon, index) => {
+      const left = Math.floor(index / 3) * 80;
+      const top = (index % 3) * 80;
+      icon.getBoundingClientRect = () => ({
+        left,
+        top,
+        width: 75,
+        height: 75,
+        right: left + 75,
+        bottom: top + 75,
+      });
+    });
+    const selected = () =>
+      icons.flatMap((icon, index) =>
+        icon.classList.contains("selected") ? [index] : [],
+      );
+    const press = (value, options = {}) =>
+      key(s, s.document.activeElement, value, options);
+    const shiftClick = (index) =>
+      icons[index].dispatchEvent(
+        new s.window.MouseEvent("click", { shiftKey: true }),
+      );
     icons[0].click();
-    icons[3].dispatchEvent(
-      new s.window.MouseEvent("click", { shiftKey: true }),
+    icons[0].focus();
+    press("ArrowDown", { shiftKey: true });
+    press("ArrowDown", { shiftKey: true });
+    expect(selected()).toEqual([0, 1, 2]);
+    // The range shrinks back toward the mark.
+    press("ArrowUp", { shiftKey: true });
+    expect(selected()).toEqual([0, 1]);
+    // Icon 4 is right of icon 1: the rectangle skips icon 2.
+    press("ArrowRight", { shiftKey: true });
+    expect(selected()).toEqual([0, 1, 3, 4]);
+    // Ctrl moves only the focus, and Ctrl+Shift selects like Shift.
+    press("ArrowDown", { ctrlKey: true });
+    expect([icons.indexOf(s.document.activeElement), selected()]).toEqual([
+      5,
+      [0, 1, 3, 4],
+    ]);
+    press("ArrowUp", { ctrlKey: true, shiftKey: true });
+    expect(selected()).toEqual([0, 1, 3, 4]);
+    press("Home", { shiftKey: true });
+    expect(selected()).toEqual([0]);
+    // A Shift-click uses the same mark.
+    shiftClick(4);
+    expect(selected()).toEqual([0, 1, 3, 4]);
+    shiftClick(3);
+    expect(selected()).toEqual([0, 3]);
+    // A plain key moves the mark.
+    icons[3].focus();
+    press("ArrowDown");
+    expect(selected()).toEqual([4]);
+    shiftClick(0);
+    expect(selected()).toEqual([0, 1, 3, 4]);
+    // An icon that Ctrl+Space selects becomes the mark.
+    icons[2].focus();
+    press(" ", { ctrlKey: true });
+    shiftClick(5);
+    expect(selected()).toEqual([2, 5]);
+    // Shift+End selects the rectangle from icon 2 to the last icon.
+    press("End", { shiftKey: true });
+    const last = icons.length - 1;
+    const lastRow = last % 3;
+    expect(selected()).toEqual(
+      icons
+        .map((_, index) => index)
+        .filter(
+          (index) =>
+            index % 3 >= Math.min(2, lastRow) &&
+            Math.floor(index / 3) <= Math.floor(last / 3),
+        ),
     );
-    expect(
-      icons.slice(0, 4).every((icon) => icon.classList.contains("selected")),
-    ).toBeTrue();
-    expect(icons[4].classList.contains("selected")).toBeFalse();
   });
 
   test("restores icon positions without saving them when a drag is cancelled", async () => {

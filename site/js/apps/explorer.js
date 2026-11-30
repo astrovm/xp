@@ -1181,7 +1181,7 @@ const renderExplorerFilmstrip = (win) => {
   else if (!url) showNoPreview();
   else if (shown?.getAttribute("src") !== url) {
     const image = document.createElement("img");
-    image.alt = node.name;
+    image.alt = XPDialogs.displayName(node);
     // A late error of a picture that is no longer shown changes nothing.
     image.addEventListener(
       "error",
@@ -1335,6 +1335,11 @@ const explorerKeyTarget = (items, current, key, view) => {
   if (view === "details") return null;
   return findItemInDirection(current, items, key);
 };
+
+// List and Details select a Shift range by order, and the icon views by
+// place, like Wine's LISTVIEW_SetGroupSelection.
+const explorerSelectsByOrder = (surface) =>
+  surface.dataset.view === "list" || surface.dataset.view === "details";
 
 // Gives the focus back to the list, like XP after a menu closes: to
 // `previous` if it is still an item of the list, else to the first selected
@@ -2188,7 +2193,6 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     item.className = "explorer-item";
     item.dataset.nodeId = node.id;
     item.draggable = !node.protected;
-    item.title = node.name;
 
     const label = document.createElement("span");
     label.className = "explorer-item-label";
@@ -2200,6 +2204,8 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     const description = document.createElement("small");
     description.textContent = explorerItemDescription(node);
     label.appendChild(name);
+    // Like XP, the tooltip never shows a hidden extension.
+    item.title = name.textContent;
     // System folders show only their name, like XP.
     if (folder.id !== fs.MY_COMPUTER && !node.protected)
       label.appendChild(description);
@@ -2230,12 +2236,13 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
       }
     }
     item.addEventListener("click", (event) => {
-      if (!event.ctrlKey && !event.metaKey) {
-        items
-          .querySelectorAll(".selected")
-          .forEach((entry) => entry.classList.remove("selected"));
-      }
-      item.classList.add("selected");
+      selectListItemByClick(
+        items,
+        [...items.querySelectorAll(".explorer-item")],
+        item,
+        event,
+        explorerSelectsByOrder(items),
+      );
       renderExplorerSelection(win);
     });
     item.addEventListener("dragstart", (event) => {
@@ -2340,15 +2347,18 @@ window.addEventListener("message", (event) => {
   });
 });
 
-// Like an XP shortcut, a game opens its window: START /WAIT waits for it,
-// and /MAX maximizes it.
+// A ".game" file is the simulation's shortcut, to a game or to a system
+// window such as My Computer or the Recycle Bin. Like an XP shortcut, it
+// reports the window that it opens: START /WAIT waits for it, and /MAX
+// maximizes it.
 fs.registerFileType(".game", (file, { opened } = {}) =>
-  file.app && gamesList[file.app]
-    ? openGameWindow(file.app, opened)
-    : undefined,
-);
-fs.registerFileType("app:__recycle-bin", () =>
-  openSystemWindow("__recycle-bin"),
+  !file.app
+    ? undefined
+    : gamesList[file.app]
+      ? openGameWindow(file.app, opened)
+      : Object.hasOwn(systemShortcuts, file.app)
+        ? openSystemWindow(file.app, { opened })
+        : undefined,
 );
 
 const restoreDefaultDesktop = async () => {
@@ -2364,6 +2374,7 @@ const restoreDefaultDesktop = async () => {
 
 const resetAstroXp = async () => {
   USER_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  XPDialogs.forgetFolderOptions();
   await fs.reset();
   await syncGameFiles();
 };

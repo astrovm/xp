@@ -1179,10 +1179,11 @@ test("the arrow keys move the selection in every Explorer view, like XP", async 
     fs.createFile(folder.id, name);
   await h.open(folder.id);
   const win = h.explorer();
-  const names = (selector) =>
-    [...win.querySelectorAll(selector)].map((item) => item.title);
-  const selected = () => names(".explorer-item.selected");
-  const focused = () => s.document.activeElement.title;
+  const label = (item) =>
+    item.querySelector(".explorer-item-label b").textContent;
+  const selected = () =>
+    [...win.querySelectorAll(".explorer-item.selected")].map(label);
+  const focused = () => label(s.document.activeElement);
   const key = async (name, options = {}) => {
     s.document.activeElement.dispatchEvent(
       new s.window.KeyboardEvent("keydown", {
@@ -1194,11 +1195,21 @@ test("the arrow keys move the selection in every Explorer view, like XP", async 
     );
     await flushShell();
   };
-  // Happy DOM has no layout: the items stand in a grid of two columns.
-  const place = () =>
+  const click = async (name, options = {}) => {
+    [...win.querySelectorAll(".explorer-item")]
+      .find((item) => label(item) === name)
+      .dispatchEvent(
+        new s.window.MouseEvent("click", { bubbles: true, ...options }),
+      );
+    await flushShell();
+  };
+  // Happy DOM has no layout. `column` and `row` place each item by its
+  // index: the icon views fill rows of two, List fills columns of two,
+  // and Details has one item in each row.
+  const place = (column, row) =>
     [...win.querySelectorAll(".explorer-item")].forEach((item, index) => {
-      const left = (index % 2) * 100;
-      const top = Math.floor(index / 2) * 50;
+      const left = column(index) * 100;
+      const top = row(index) * 50;
       item.getBoundingClientRect = () => ({
         left,
         top,
@@ -1210,48 +1221,132 @@ test("the arrow keys move the selection in every Explorer view, like XP", async 
     });
   for (const view of ["tiles", "icons", "thumbnails"]) {
     await h.viewMenu(win, view);
-    place();
+    // a b
+    // c d
+    place(
+      (index) => index % 2,
+      (index) => Math.floor(index / 2),
+    );
     // The list has the focus and no item: the first arrow goes to the
     // first item.
     h.items(win).focus();
     await key("ArrowDown");
-    expect([focused(), selected()]).toEqual(["a.txt", ["a.txt"]]);
+    expect([focused(), selected()]).toEqual(["a", ["a"]]);
     await key("ArrowRight");
-    expect(selected()).toEqual(["b.txt"]);
+    expect(selected()).toEqual(["b"]);
     await key("ArrowDown");
-    expect(selected()).toEqual(["d.txt"]);
+    expect(selected()).toEqual(["d"]);
     await key("ArrowLeft");
-    expect(selected()).toEqual(["c.txt"]);
+    expect(selected()).toEqual(["c"]);
     await key("ArrowUp");
-    expect(selected()).toEqual(["a.txt"]);
+    expect(selected()).toEqual(["a"]);
     // Nothing is to the left of the first item.
     await key("ArrowLeft");
-    expect([focused(), selected()]).toEqual(["a.txt", ["a.txt"]]);
+    expect([focused(), selected()]).toEqual(["a", ["a"]]);
+    // Shift selects the rectangle from the mark (a) to the item, and the
+    // range replaces the old selection.
     await key("ArrowRight", { shiftKey: true });
-    expect(selected()).toEqual(["a.txt", "b.txt"]);
-    await key("ArrowDown", { ctrlKey: true });
-    expect([focused(), selected()]).toEqual(["d.txt", ["a.txt", "b.txt"]]);
-    await key("Home");
-    expect(selected()).toEqual(["a.txt"]);
+    expect(selected()).toEqual(["a", "b"]);
+    await key("ArrowDown", { shiftKey: true });
+    expect(selected()).toEqual(["a", "b", "c", "d"]);
+    // From d back to c: the rectangle around a and c skips b.
+    await key("ArrowLeft", { shiftKey: true });
+    expect(selected()).toEqual(["a", "c"]);
+    // Ctrl moves only the focus, and Ctrl+Shift selects like Shift.
+    await key("ArrowRight", { ctrlKey: true });
+    expect([focused(), selected()]).toEqual(["d", ["a", "c"]]);
+    await key("ArrowUp", { ctrlKey: true, shiftKey: true });
+    expect([focused(), selected()]).toEqual(["b", ["a", "b"]]);
+    await key("Home", { shiftKey: true });
+    expect(selected()).toEqual(["a"]);
+    // End moves the mark to d, so Shift+Home selects all four.
     await key("End");
-    expect(selected()).toEqual(["d.txt"]);
+    expect(selected()).toEqual(["d"]);
+    await key("Home", { shiftKey: true });
+    expect(selected()).toEqual(["a", "b", "c", "d"]);
+    await key("Home");
+    expect(selected()).toEqual(["a"]);
   }
-  for (const view of ["list", "details"]) {
-    await h.viewMenu(win, view);
-    place();
-    h.item(win, fs.resolvePath(`${fs.getPath(folder.id)}\\b.txt`)).focus();
-    await key("ArrowDown");
-    expect(selected()).toEqual(["c.txt"]);
-    await key("ArrowDown");
-    await key("ArrowDown");
-    // Down at the last item stays there.
-    expect(selected()).toEqual(["d.txt"]);
-    await key("ArrowUp");
-    expect(selected()).toEqual(["c.txt"]);
-    // From d.txt, in the right column: List goes to the column on the
-    // left, and Details only scrolls.
-    await key("ArrowDown");
-    await key("ArrowLeft");
-    expect(selected()).toEqual([view === "list" ? "c.txt" : "d.txt"]);
-  }
+  // A Shift-click uses the same mark and the same rectangle. A Ctrl-click
+  // toggles the item and moves the mark.
+  await click("c");
+  await click("b", { shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c", "d"]);
+  await click("d", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  await click("a", { ctrlKey: true });
+  expect(selected()).toEqual(["a", "c", "d"]);
+  await click("c", { ctrlKey: true });
+  expect(selected()).toEqual(["a", "d"]);
+  // The Ctrl-click made c the mark, also when it cleared c.
+  await click("d", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+
+  await h.viewMenu(win, "list");
+  // a c
+  // b d
+  place(
+    (index) => Math.floor(index / 2),
+    (index) => index % 2,
+  );
+  h.item(win, fs.resolvePath(`${fs.getPath(folder.id)}\\b.txt`)).focus();
+  // Up and Down go by order, also into the next column.
+  await key("ArrowDown");
+  expect(selected()).toEqual(["c"]);
+  await key("ArrowDown");
+  await key("ArrowDown");
+  // Down at the last item stays there.
+  expect(selected()).toEqual(["d"]);
+  await key("ArrowUp");
+  expect(selected()).toEqual(["c"]);
+  // Left and Right go to the next column.
+  await key("ArrowLeft");
+  expect(selected()).toEqual(["a"]);
+  await key("ArrowRight");
+  expect(selected()).toEqual(["c"]);
+  await key("ArrowDown");
+  await key("ArrowLeft");
+  expect(selected()).toEqual(["b"]);
+  await key("ArrowRight");
+  expect(selected()).toEqual(["d"]);
+  // Nothing is to the right of the last column.
+  await key("ArrowRight");
+  expect([focused(), selected()]).toEqual(["d", ["d"]]);
+  // Shift selects by order from the mark (d).
+  await key("ArrowUp", { shiftKey: true });
+  await key("ArrowUp", { shiftKey: true });
+  expect(selected()).toEqual(["b", "c", "d"]);
+  await key("ArrowDown", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  // From c, Left goes to a: the range by order takes b too.
+  await key("ArrowLeft", { shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c", "d"]);
+  // In a rectangle, b and d would be the only items.
+  await click("d");
+  await click("b", { shiftKey: true });
+  expect(selected()).toEqual(["b", "c", "d"]);
+
+  await h.viewMenu(win, "details");
+  place(
+    () => 0,
+    (index) => index,
+  );
+  h.item(win, fs.resolvePath(`${fs.getPath(folder.id)}\\b.txt`)).focus();
+  await key("ArrowDown");
+  expect(selected()).toEqual(["c"]);
+  await key("ArrowDown");
+  await key("ArrowDown");
+  expect(selected()).toEqual(["d"]);
+  await key("ArrowUp");
+  expect(selected()).toEqual(["c"]);
+  // Left and Right only scroll.
+  await key("ArrowLeft");
+  expect([focused(), selected()]).toEqual(["c", ["c"]]);
+  await key("ArrowUp", { shiftKey: true });
+  await key("ArrowUp", { shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c"]);
+  await key("ArrowDown", { shiftKey: true });
+  expect(selected()).toEqual(["b", "c"]);
+  await key("End", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
 });

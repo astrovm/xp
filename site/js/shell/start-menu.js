@@ -370,7 +370,7 @@ const getFolderMenu = (folderId) => {
         startMenuTitleCollator.compare(left.name, right.name),
     )
     .map((node) => ({
-      text: node.name,
+      text: XPDialogs.displayName(node),
       ...(node.id === fs.DRIVE_F
         ? { icon: "RemovableMedia.png" }
         : node.id === fs.DRIVE_C || node.id === fs.DRIVE_D

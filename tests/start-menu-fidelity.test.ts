@@ -247,13 +247,14 @@ test("folder menus list subfolders and open files", async () => {
   const labels = [
     ...s.document.querySelectorAll(".start-program-flyout button"),
   ].map((button) => button.textContent.replace("▶", "").trim());
-  expect(labels).toEqual(["My Music", "My Pictures", "Notes", "todo.txt"]);
+  // Like Explorer, the menu hides a known extension.
+  expect(labels).toEqual(["My Music", "My Pictures", "Notes", "todo"]);
   s.document.querySelectorAll(".start-program-flyout button")[2].click();
   expect(
     s.document.querySelectorAll(".start-program-flyout")[1].textContent,
   ).toBe("(Empty)");
   [...s.document.querySelectorAll(".start-program-flyout button")]
-    .find((button) => button.textContent.includes("todo.txt"))
+    .find((button) => button.textContent.includes("todo"))
     .click();
   expect(s.document.querySelector(".xp-window")).not.toBeNull();
 });
@@ -380,7 +381,7 @@ test("Start menu options cover hidden groups, file types, and menus", async () =
   ];
   expect(
     pictures.map((button) => button.textContent.replace("▶", "").trim()),
-  ).toEqual(["Alpha", "Beta", "Sample Pictures", "notes.txt", "photo.bmp"]);
+  ).toEqual(["Alpha", "Beta", "Sample Pictures", "notes", "photo"]);
   expect(pictures[3].querySelector("img").getAttribute("src")).toContain(
     "TextDocument.png",
   );

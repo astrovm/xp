@@ -118,6 +118,7 @@ const USER_STORAGE_KEYS = Object.freeze([
   "minesweeperSettings",
   "runHistory",
   "volume",
+  XPDialogs.HIDE_EXTENSIONS_KEY,
 ]);
 const DISPLAY_WALLPAPERS = {
   none: "none",

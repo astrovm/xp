@@ -9,7 +9,6 @@ const DESKTOP_ICON_METRICS = Object.freeze({
   compact: { width: 60, height: 58, gap: 4, margin: 4 },
 });
 let desktopDragged = false;
-let desktopSelectionAnchor = null;
 // Icons dropped on a folder or the Recycle Bin stay hidden until the move
 // ends, also when the Desktop redraws after each moved item. A moving icon
 // is never part of the selection, so no other drag or command takes it.
@@ -52,7 +51,8 @@ const saveDesktopIconPosition = (icon) => {
 };
 
 const selectDesktopIcon = (desktopId, additive = false) => {
-  if (!additive) desktopSelectionAnchor = desktopId;
+  if (!additive)
+    document.getElementById("desktop-icons").dataset.selectionMark = desktopId;
   document.querySelectorAll(".desktop-icon").forEach((el) => {
     const shouldSelect = el.dataset.desktopId === desktopId;
     el.classList.toggle(
@@ -86,6 +86,83 @@ const findItemInDirection = (currentIcon, icons, key) => {
     })
     .filter(({ primary }) => primary > 1)
     .sort((a, b) => a.score - b.score || a.primary - b.primary)[0]?.icon;
+};
+
+// XP's list view keeps a selection mark: the item last selected without
+// Shift, by a click, a Ctrl+click, an arrow key, Home or End. Shift then
+// selects the range from the mark to the item and drops the rest of the
+// selection. Ctrl+Shift with a key does the same, and Ctrl alone moves only
+// the focus. In List and Details the range goes by order. In the icon
+// views it is the items whose top-left corner is inside the rectangle
+// around the mark and the item. Wine comctl32 listview.c:
+// LISTVIEW_SetSelection and LISTVIEW_LButtonDown set nSelectionMark,
+// LISTVIEW_KeySelection tests Shift before Ctrl, and
+// LISTVIEW_SetGroupSelection selects the range. The mark is kept on the
+// list element by item id, so it outlives a redraw of the items.
+const selectionMarkId = (item) => item.dataset.nodeId ?? item.dataset.desktopId;
+
+const selectOnlyListItem = (surface, items, item) => {
+  items.forEach((entry) => entry.classList.toggle("selected", entry === item));
+  surface.dataset.selectionMark = selectionMarkId(item);
+};
+
+// The items from the mark to `item`, both included. With no mark, `item`
+// becomes the mark, like Wine for List and Details.
+const selectionRange = (surface, items, item, byOrder) => {
+  const mark =
+    items.find(
+      (entry) => selectionMarkId(entry) === surface.dataset.selectionMark,
+    ) || item;
+  surface.dataset.selectionMark = selectionMarkId(mark);
+  if (byOrder) {
+    const [from, to] = [items.indexOf(mark), items.indexOf(item)].sort(
+      (a, b) => a - b,
+    );
+    return items.slice(from, to + 1);
+  }
+  const a = mark.getBoundingClientRect();
+  const b = item.getBoundingClientRect();
+  const left = Math.min(a.left, b.left);
+  const top = Math.min(a.top, b.top);
+  const right = Math.max(a.right, b.right);
+  const bottom = Math.max(a.bottom, b.bottom);
+  return items.filter((entry) => {
+    if (entry === mark || entry === item) return true;
+    const rect = entry.getBoundingClientRect();
+    return (
+      rect.left >= left &&
+      rect.left < right &&
+      rect.top >= top &&
+      rect.top < bottom
+    );
+  });
+};
+
+// An arrow key, Home or End that moved to `item`, with its modifiers.
+// The caller moves the focus.
+const selectListItemByKey = (surface, items, item, event, byOrder) => {
+  if (event.shiftKey) {
+    const range = selectionRange(surface, items, item, byOrder);
+    items.forEach((entry) =>
+      entry.classList.toggle("selected", range.includes(entry)),
+    );
+  } else if (!event.ctrlKey && !event.metaKey)
+    selectOnlyListItem(surface, items, item);
+};
+
+// A click on `item`, with its modifiers. Ctrl toggles the item and makes
+// it the mark. Ctrl+Shift adds the range by order to the selection, like
+// Wine's LISTVIEW_AddGroupSelection.
+const selectListItemByClick = (surface, items, item, event, byOrder) => {
+  const ctrl = event.ctrlKey || event.metaKey;
+  if (ctrl && event.shiftKey)
+    selectionRange(surface, items, item, true).forEach((entry) =>
+      entry.classList.add("selected"),
+    );
+  else if (ctrl) {
+    item.classList.toggle("selected");
+    surface.dataset.selectionMark = selectionMarkId(item);
+  } else selectListItemByKey(surface, items, item, event, byOrder);
 };
 
 const clearDesktopSelection = () => {
@@ -635,20 +712,16 @@ const buildDesktopIcons = () => {
     icon.addEventListener("click", (event) => {
       if (!desktopDragged) {
         const additive = event.ctrlKey || event.metaKey;
-        if (event.shiftKey && desktopSelectionAnchor) {
-          const icons = [...container.querySelectorAll(".desktop-icon")];
-          const anchor = icons.findIndex(
-            (item) => item.dataset.desktopId === desktopSelectionAnchor,
+        // The desktop is XP's list view in its icon view.
+        if (event.shiftKey)
+          selectListItemByClick(
+            container,
+            [...container.querySelectorAll(".desktop-icon")],
+            icon,
+            event,
+            false,
           );
-          const current = icons.indexOf(icon);
-          icons.forEach((item, index) =>
-            item.classList.toggle(
-              "selected",
-              index >= Math.min(anchor, current) &&
-                index <= Math.max(anchor, current),
-            ),
-          );
-        } else if (additive) {
+        else if (additive) {
           const wasSelected = icon.dataset.pointerSelected;
           icon.classList.toggle(
             "selected",
@@ -656,6 +729,7 @@ const buildDesktopIcons = () => {
               ? !icon.classList.contains("selected")
               : wasSelected !== "true",
           );
+          container.dataset.selectionMark = id;
         } else selectDesktopIcon(id);
         delete icon.dataset.pointerSelected;
       }

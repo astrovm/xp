@@ -1493,6 +1493,75 @@ test("F2 renames a file in the Open and Save As lists, with Explorer's rules", a
   expect(await open).toBeNull();
 });
 
+// With XP's default, the list hides the extension of a known type, and
+// its rename box works like Explorer's. The File name box gets the full
+// name, like FILEDLG95_FILENAME_FillFromSelection in Wine and ReactOS,
+// which asks for SHGDN_INFOLDER | SHGDN_FORPARSING.
+test("with extensions hidden, the Open and Save As lists rename like Explorer, like XP", async () => {
+  const s = await login(await loadShell());
+  const d = s.window.XPDialogs;
+  const fs = s.window.VirtualFS;
+  const text = fs.createFile(fs.MY_DOCUMENTS, "a.txt", { content: "" });
+  const doc = fs.createFile(fs.MY_DOCUMENTS, "a.doc", { content: "" });
+  fs.createFile(fs.MY_DOCUMENTS, "used.txt", { content: "" });
+  const result = d.saveFile({ startFolder: fs.MY_DOCUMENTS, filter: null });
+  const dialog = current(s);
+  const name = dialog.querySelector("#dlg-file-name");
+  const item = (node) =>
+    dialog.querySelector(`.dlg-file-item[data-node-id="${node.id}"]`);
+  const label = (node) =>
+    item(node).querySelector(".dlg-file-item-name").textContent;
+  const box = () => dialog.querySelector(".dlg-file-rename");
+  const rename = async (value) => {
+    keyOn(s, item(text), "F2");
+    expect(box().value).toBe(fs.getNode(text.id).name.slice(0, -4));
+    box().value = value;
+    key(s, "Enter");
+    await flushShell();
+  };
+  expect([label(text), label(doc)]).toEqual(["a", "a"]);
+  item(doc).click();
+  expect(name.value).toBe("a.doc");
+  item(text).click();
+  expect(name.value).toBe("a.txt");
+  // An empty box keeps the old name, with no message.
+  for (const value of ["", " . "]) {
+    await rename(value);
+    expect(current(s) === dialog).toBeTrue();
+    expect(fs.getNode(text.id).name).toBe("a.txt");
+  }
+  // "con" is "con.txt", and "used" is "used.txt": XP's text for a name in
+  // use, and the box opens again without the extension.
+  for (const value of ["con", "used"]) {
+    await rename(value);
+    expect(current(s).querySelector(".dlg-text").textContent).toBe(
+      "Cannot rename a: A file with the name you specified already exists. Specify a different file name.",
+    );
+    key(s, "Enter");
+    await flushShell();
+    expect(box().value).toBe("a");
+    key(s, "Escape");
+    await flushShell();
+  }
+  // The extension comes back after the typed name loses its periods at
+  // the end, so nothing asks about it.
+  await rename("b.");
+  expect(current(s) === dialog).toBeTrue();
+  expect(fs.getNode(text.id).name).toBe("b.txt");
+  expect(label(text)).toBe("b");
+  // A double-click opens the item that it names, also next to a.doc.
+  fs.rename(text.id, "a.txt");
+  await flushShell();
+  item(text).dispatchEvent(new s.window.MouseEvent("dblclick"));
+  await flushShell();
+  // The replace question names the file as the File name box does.
+  expect(current(s).querySelector(".dlg-text").textContent).toBe(
+    "a.txt already exists.\nDo you want to replace it?",
+  );
+  key(s, "y");
+  expect(await result).toMatchObject({ name: "a.txt", existingId: text.id });
+});
+
 // Like XP's MessageBox, a box with no Cancel answer has a gray close
 // button, and Esc and Alt+F4 do nothing. XP's own questions, such as
 // Confirm File Delete, close with Esc as No.

@@ -1,5 +1,5 @@
 // @ts-nocheck -- Happy DOM supplies browser events and elements.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   cleanupShells,
   clickStartAction,
@@ -79,8 +79,9 @@ test("Explorer and the desktop hide the extensions of known file types by defaul
   const hidden = h.fs.createFile(h.folder.id, ".txt", { content: "" });
   await settle();
   expect(h.label(hidden.id)).toBe(".txt");
-  // The tooltip and Properties keep the whole name.
-  expect(h.item(h.note.id).title).toBe("note.txt");
+  // Like XP, the tooltip never shows a hidden extension.
+  expect(h.item(h.note.id).title).toBe("note");
+  expect(h.item(h.odd.id).title).toBe("data.xyz");
   expect(h.s.window.XPDialogs.displayName(h.note)).toBe("note");
 });
 
@@ -298,4 +299,46 @@ test("with blocked storage, names hide like a new XP and Apply works until a rel
       value: realStorage,
     });
   }
+});
+
+test("Reset deletes the setting, and names hide again like a new XP", async () => {
+  const h = await openFolder({ initialStorage: SHOW_EXTENSIONS });
+  const { s } = h;
+  expect(h.desktopLabel(h.desktopNote.id)).toBe("todo.txt");
+  const reload = spyOn(s.window.location, "reload").mockImplementation(
+    () => {},
+  );
+  try {
+    s.document
+      .querySelector('[data-desktop-id="__astro-settings"]')
+      .dispatchEvent(new s.window.MouseEvent("dblclick"));
+    await settle();
+    s.document
+      .querySelector(
+        '.xp-window[data-game="__astro-settings"] [data-project-action="reset"]',
+      )
+      .click();
+    await settle();
+    const question = [...s.document.querySelectorAll(".xp-dialog")].at(-1);
+    expect(question.querySelector(".dlg-text").textContent).toStartWith(
+      "Delete your files and settings?",
+    );
+    question.querySelector('[data-action="yes"]').click();
+    await settle();
+    expect(reload).toHaveBeenCalled();
+  } finally {
+    reload.mockRestore();
+  }
+  expect(s.window.localStorage.getItem("hideKnownExtensions")).toBeNull();
+  // The copy that the page kept is gone too.
+  expect(s.window.XPDialogs.hidesKnownExtensions()).toBeTrue();
+  const todo = s.window.VirtualFS.createFile(
+    s.window.VirtualFS.DESKTOP,
+    "todo.txt",
+    {
+      content: "",
+    },
+  );
+  await settle();
+  expect(h.desktopLabel(todo.id)).toBe("todo");
 });

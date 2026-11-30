@@ -130,9 +130,12 @@ const mountNotepad = (context, instance) => {
   const confirmSaveChanges = async () => {
     if (!win.dirty) return true;
     const node = win.nodeId && fs.getNode(win.nodeId);
+    // The question names the file by its full path, with its extension,
+    // like ReactOS notepad dialog.c, where AlertFileNotSaved gets
+    // Globals.szFileName.
     const answer = await XPDialogs.message({
       title: "Notepad",
-      text: `The text in the ${node?.name || looseName || "Untitled"} file has changed.\n\nDo you want to save the changes?`,
+      text: `The text in the ${node ? fs.getPath(node.id) : looseName || "Untitled"} file has changed.\n\nDo you want to save the changes?`,
       icon: "warning",
       buttons: XPDialogs.BUTTON_SETS.yesNoCancel,
       defaultButton: "yes",

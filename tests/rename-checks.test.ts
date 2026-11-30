@@ -445,6 +445,77 @@ test("a desktop rename box keeps the old name for an empty or device name", asyn
   ]);
 });
 
+// With XP's default, the box hides the extension of a known type. The new
+// name gets that extension back first, and the checks above go on the
+// whole name: "con" is "con.txt", and "other" is "other.txt".
+test("with extensions hidden, rename boxes check the whole new name, like XP", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const file = fs.createFile(fs.MY_DOCUMENTS, "file1.txt", { content: "" });
+  fs.createFile(fs.MY_DOCUMENTS, "other.txt", { content: "" });
+  const icon = fs.createFile(fs.DESKTOP, "note.txt", { content: "" });
+  fs.createFile(fs.DESKTOP, "used.txt", { content: "" });
+  const win = await openDocuments(s);
+  const places = [
+    {
+      node: file,
+      open: () => renameInExplorer(s, win, file.id),
+      box: () => win.querySelector(".explorer-rename"),
+      taken: "other",
+      shown: "file1",
+    },
+    {
+      node: icon,
+      open: () => renameOnDesktop(s, icon.id),
+      box: () => s.document.querySelector(".desktop-rename"),
+      taken: "used",
+      shown: "note",
+    },
+  ];
+  for (const { node, open, box, taken, shown } of places) {
+    const name = node.name;
+    const rename = async (value) => {
+      const input = await open();
+      expect(input.value).toBe(fs.getNode(node.id).name.slice(0, -4));
+      input.value = value;
+      key(s, input, "Enter");
+      await settle();
+    };
+    // An empty box keeps the old name, with no message.
+    for (const value of ["", "  ", ". "]) {
+      await rename(value);
+      expect(dialogs(s)).toEqual([]);
+      expect(fs.getNode(node.id).name).toBe(name);
+    }
+    // A device name and a name in use get XP's text for a name in use,
+    // and the box opens again without the extension.
+    for (const value of ["con", "NUL ", taken]) {
+      await rename(value);
+      expect(dialogs(s)).toEqual([
+        {
+          title: "Error Renaming File or Folder",
+          text: `Cannot rename ${shown}: A file with the name you specified already exists. Specify a different file name.`,
+        },
+      ]);
+      await answer(s);
+      expect(box().value).toBe(shown);
+      key(s, box(), "Escape");
+      await settle();
+      expect(fs.getNode(node.id).name).toBe(name);
+    }
+    // Spaces and periods at the end of the typed name go away before the
+    // extension comes back. The extension stays, so nothing asks.
+    await rename("renamed. ");
+    expect(dialogs(s)).toEqual([]);
+    expect(fs.getNode(node.id).name).toBe("renamed.txt");
+    await rename("memo.doc");
+    expect(dialogs(s)).toEqual([]);
+    expect(fs.getNode(node.id).name).toBe("memo.doc.txt");
+    fs.rename(node.id, name);
+    await settle();
+  }
+});
+
 // Like XP, a one-line box takes only the first line of a paste. A file name
 // box also drops the bad characters of that line, and shows its balloon.
 test("a paste with line breaks keeps its first line, and a bad character in it shows the balloon", async () => {

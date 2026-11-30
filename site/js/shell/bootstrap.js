@@ -393,22 +393,33 @@ document.addEventListener("keydown", async (e) => {
         refreshDesktop();
         return;
       }
+      const desktopList = document.getElementById("desktop-icons");
+      // Ctrl+Space toggles the icon, and an icon that it selects becomes
+      // the selection mark, like Wine's LISTVIEW_KeySelection.
       if ((e.ctrlKey || e.metaKey) && e.key === " " && desktopIcon) {
         e.preventDefault();
-        desktopIcon.classList.toggle("selected");
+        if (desktopIcon.classList.toggle("selected"))
+          desktopList.dataset.selectionMark = desktopIcon.dataset.desktopId;
         return;
       }
-      if (
-        ["Home", "End"].includes(e.key) ||
-        (!desktopIcon &&
-          ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key))
-      ) {
-        // The Recycle Bin is always on the desktop.
-        const target = e.key === "End" ? desktopIcons.at(-1) : desktopIcons[0];
+      // The arrow keys, Home and End select like Explorer's icon views.
+      const arrowKey = [
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+      ].includes(e.key);
+      if (["Home", "End"].includes(e.key) || arrowKey) {
         e.preventDefault();
-        if (!e.ctrlKey && !e.metaKey && !e.shiftKey)
-          selectDesktopIcon(target.dataset.desktopId);
-        if (e.shiftKey) target.classList.add("selected");
+        // The Recycle Bin is always on the desktop.
+        const target =
+          e.key === "End"
+            ? desktopIcons.at(-1)
+            : e.key === "Home" || !desktopIcon
+              ? desktopIcons[0]
+              : findItemInDirection(desktopIcon, desktopIcons, e.key);
+        if (!target) return;
+        selectListItemByKey(desktopList, desktopIcons, target, e, false);
         target.focus();
         return;
       }
@@ -492,19 +503,6 @@ document.addEventListener("keydown", async (e) => {
         );
         return;
       }
-      if (
-        desktopIcon &&
-        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)
-      ) {
-        e.preventDefault();
-        const target = findItemInDirection(desktopIcon, desktopIcons, e.key);
-        if (!target) return;
-        if (!e.ctrlKey && !e.shiftKey)
-          selectDesktopIcon(target.dataset.desktopId);
-        if (e.shiftKey) target.classList.add("selected");
-        target.focus();
-        return;
-      }
     }
 
     const explorerSurface =
@@ -524,15 +522,14 @@ document.addEventListener("keydown", async (e) => {
         typeaheadItemLabel,
       );
       if (typeaheadTarget) {
-        explorerItems.forEach((item) => item.classList.remove("selected"));
-        typeaheadTarget.classList.add("selected");
+        selectOnlyListItem(explorerSurface, explorerItems, typeaheadTarget);
         typeaheadTarget.focus();
         renderExplorerSelection(explorerWin);
         return;
       }
       // The arrow keys, Home and End move the selection, like XP. Shift
-      // adds the item, and Ctrl moves only the focus. Filmstrip's Left and
-      // Right step through its pictures first.
+      // selects the range from the selection mark, and Ctrl moves only the
+      // focus. Filmstrip's Left and Right step through its pictures first.
       const target =
         !e.defaultPrevented &&
         !e.altKey &&
@@ -544,9 +541,13 @@ document.addEventListener("keydown", async (e) => {
         );
       if (target) {
         e.preventDefault();
-        if (!e.ctrlKey && !e.metaKey && !e.shiftKey)
-          explorerItems.forEach((item) => item.classList.remove("selected"));
-        if (!e.ctrlKey && !e.metaKey) target.classList.add("selected");
+        selectListItemByKey(
+          explorerSurface,
+          explorerItems,
+          target,
+          e,
+          explorerSelectsByOrder(explorerSurface),
+        );
         target.focus();
         target.scrollIntoView?.({ block: "nearest" });
         renderExplorerSelection(explorerWin);

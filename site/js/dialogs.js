@@ -1116,6 +1116,12 @@
     }
     document.dispatchEvent(new Event(FOLDER_OPTIONS_EVENT));
   };
+  // Reset deletes the saved setting, so the kept copy goes too, and the
+  // setting is XP's default again.
+  const forgetFolderOptions = () => {
+    hideKnownExtensions = null;
+    document.dispatchEvent(new Event(FOLDER_OPTIONS_EVENT));
+  };
   // The extension that a file name hides, or "" when it shows all of it.
   const hiddenExtension = (name) => {
     const extension = fs().extractExtension(name);
@@ -1133,13 +1139,16 @@
     node.type === "file" ? displayFileName(node.name) : node.name;
   // A rename box shows the name without its hidden extension, and the new
   // name keeps that extension, like XP. So "notes.txt" typed in the box of
-  // "a.txt" names the file "notes.txt.txt".
+  // "a.txt" names the file "notes.txt.txt". The checks go on the whole new
+  // name: "con" typed for "a.txt" is "con.txt", a device name with an
+  // extension, which gets XP's message. An empty box keeps the old name.
   const renameBoxText = (node) => displayName(node);
   const renamedName = (node, value) => {
-    const name = renameBoxName(value);
-    return name === null || node.type !== "file"
-      ? name
-      : name + hiddenExtension(node.name);
+    const typed = value.replace(/[.\s]+$/, "");
+    if (!typed) return null;
+    return renameBoxName(
+      node.type === "file" ? typed + hiddenExtension(node.name) : typed,
+    );
   };
 
   // Explorer, the Desktop and the file dialogs check a rename the same way.
@@ -1375,8 +1384,11 @@
         return;
       }
 
+      // The title has the shown name, and the box below the full name:
+      // ReactOS shell32 item_prop.cpp, SHELL_GetCaptionFromDataObject,
+      // asks for the caption with SHGDN_INFOLDER.
       const dialog = createDialog({
-        title: `${node.name} Properties`,
+        title: `${displayName(node)} Properties`,
         onCancel: () => dialog.close("ok"),
       });
       dialog.onResult(resolve);
@@ -2432,6 +2444,10 @@
                 el.classList.remove("selected");
               });
               item.classList.add("selected");
+              // The File name box gets the full name, also with the
+              // extensions hidden: Wine and ReactOS comdlg32 filedlg.c,
+              // FILEDLG95_FILENAME_FillFromSelection, ask for the name
+              // with SHGDN_INFOLDER | SHGDN_FORPARSING.
               if (child.type === "file") nameInput.value = child.name;
             });
             // Like XP, F2 renames the item. A drive and a system folder
@@ -2616,6 +2632,8 @@
     renameBoxText,
     renamedName,
     hidesKnownExtensions,
+    HIDE_EXTENSIONS_KEY,
+    forgetFolderOptions,
     setHideKnownExtensions,
     FOLDER_OPTIONS_EVENT,
     displayFileName,

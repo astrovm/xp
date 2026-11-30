@@ -635,7 +635,7 @@ test("Alt+Enter shows Properties, never opens the item, and commits a rename box
   };
   desktopIcon(s, note.id).click();
   await press(desktopIcon(s, note.id));
-  expect(dialogTitle()).toBe("note.txt Properties");
+  expect(dialogTitle()).toBe("note Properties");
   expect(s.document.querySelector('.xp-window[data-game="__notepad"]')).toBe(
     null,
   );
@@ -665,7 +665,7 @@ test("Alt+Enter shows Properties, never opens the item, and commits a rename box
   expect(display() === null).toBeTrue();
   desktopIcon(s, note.id).classList.remove("selected");
   await press(desktop);
-  expect(dialogTitle()).toBe("other.txt Properties");
+  expect(dialogTitle()).toBe("other Properties");
   await closeDialog();
   // My Documents shows its Properties too, like XP.
   desktopIcon(s, other.id).classList.remove("selected");

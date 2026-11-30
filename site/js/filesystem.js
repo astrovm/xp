@@ -864,8 +864,8 @@
 
   // ---- File associations ----
 
-  // Handlers are looked up by "app:<appId>" first, then by lowercase
-  // extension (".txt"), then by the "*" wildcard.
+  // Handlers are looked up by lowercase extension (".txt"), then by the
+  // "*" wildcard.
   const registerFileType = (extension, handler) => {
     fileTypeHandlers.set(String(extension).toLowerCase(), handler);
   };
@@ -883,8 +883,7 @@
     const folder = node.type === "folder";
     const handler = folder
       ? folderHandler
-      : (node.app && fileTypeHandlers.get(`app:${node.app}`)) ||
-        fileTypeHandlers.get((node.ext || "").toLowerCase()) ||
+      : fileTypeHandlers.get((node.ext || "").toLowerCase()) ||
         fileTypeHandlers.get("*");
     return handler ? { folder, result: handler(node, options) } : false;
   };

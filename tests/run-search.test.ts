@@ -144,7 +144,7 @@ test("Search filters by type and location and opens selected results with Enter"
   expect(altEnter.defaultPrevented).toBeTrue();
   expect(
     [...s.document.querySelectorAll(".xp-dialog")].at(-1).textContent,
-  ).toContain("matching.txt Properties");
+  ).toContain("matching Properties");
   expect(s.document.querySelector(".notepad-window")).toBeNull();
   s.document.querySelector('.xp-dialog [data-action="ok"]').click();
   await flushShell();

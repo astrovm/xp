@@ -77,6 +77,18 @@ test("desktop icons sort by type and date and select ranges from the keyboard an
       ?.click();
     await choose(s, sort);
   }
+  // Happy DOM has no layout: the sorted icons stand in one column. Shift
+  // selects the rectangle from the mark to the icon, like XP.
+  [...s.document.querySelectorAll(".desktop-icon")].forEach((item, index) => {
+    item.getBoundingClientRect = () => ({
+      left: 0,
+      top: index * 80,
+      width: 75,
+      height: 75,
+      right: 75,
+      bottom: index * 80 + 75,
+    });
+  });
   icon(s, a.id).click();
   icon(s, folder.id).dispatchEvent(
     new s.window.MouseEvent("click", { bubbles: true, shiftKey: true }),
