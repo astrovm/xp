@@ -1099,6 +1099,14 @@ const EXPLORER_VIEWS = [
   "list",
   "details",
 ];
+const EXPLORER_VIEW_LABELS = {
+  filmstrip: "Filmstrip",
+  thumbnails: "Thumbnails",
+  tiles: "Tiles",
+  icons: "Icons",
+  list: "List",
+  details: "Details",
+};
 const EXPLORER_VIEWS_KEY = "explorerFolderViews";
 const MAX_EXPLORER_VIEWS = 400;
 const readExplorerViews = () =>
@@ -1751,7 +1759,68 @@ const renderExplorerTree = (win) => {
   giveKeysBack(tree.querySelector(".explorer-tree-item.active") || tree);
 };
 
-const openExplorerContextMenu = (win, clientX, clientY) => {
+// XP's menu for the empty part of a folder. Arrange Icons By and Customize
+// This Folder are left out: this Explorer cannot sort a folder or change
+// its look. Paste Shortcut stays gray, as on the desktop, because the
+// simulation has no shortcut files to make.
+const renderExplorerBackgroundMenu = (menu, folderId) => {
+  const writable = ![fs.RECYCLE_BIN, fs.MY_COMPUTER].includes(folderId);
+  const view = explorerViewFor(folderId);
+  addContextSubmenu(menu, "View", (submenu) =>
+    explorerViewsFor(folderId).forEach((entry) =>
+      addContextMenuItem(submenu, EXPLORER_VIEW_LABELS[entry], entry, {
+        radio: true,
+        checked: entry === view,
+      }),
+    ),
+  );
+  addContextSeparator(menu);
+  addContextMenuItem(menu, "Refresh", "refresh");
+  addContextSeparator(menu);
+  if (writable) {
+    addContextMenuItem(menu, "Paste", "paste", {
+      disabled: !fileOps.canPaste(folderId),
+    });
+    addContextMenuItem(menu, "Paste Shortcut", "paste-shortcut", {
+      disabled: true,
+    });
+    addContextSeparator(menu);
+    addNewItemSubmenu(menu);
+    addContextSeparator(menu);
+  }
+  addContextMenuItem(menu, "Properties", "folder-properties");
+};
+
+// Runs a command of the folder's menu.
+const runExplorerBackgroundCommand = async (win, command) => {
+  const folderId = win.currentFolderId;
+  if (EXPLORER_VIEWS.includes(command)) setExplorerView(folderId, command);
+  if (command === "refresh") renderExplorerItems(win);
+  if (command === "paste") return pasteIntoFolder(folderId);
+  if (command === "upload") uploadIntoFolder(folderId, () => {});
+  if (command === "folder-properties") openShellProperties(folderId);
+  const node = await createNewItem(folderId, command);
+  if (!node) return;
+  // Like XP, the new item is the only selected one and its name is ready
+  // to change.
+  renderExplorerItems(win);
+  win.el
+    .querySelectorAll(".explorer-item")
+    .forEach((item) =>
+      item.classList.toggle("selected", item.dataset.nodeId === node.id),
+    );
+  renderExplorerSelection(win);
+  startExplorerRename(win, node.id);
+};
+
+// With `background`, the menu is the folder's own menu, for a press on the
+// empty part of the list. Otherwise it acts on the selected items.
+const openExplorerContextMenu = (
+  win,
+  clientX,
+  clientY,
+  { background = false } = {},
+) => {
   const selected = selectedExplorerNodes(win);
   const recycle = win.currentFolderId === fs.RECYCLE_BIN;
   const protectedSelection = selected.some((id) => fs.isProtected(id));
@@ -1782,7 +1851,9 @@ const openExplorerContextMenu = (win, clientX, clientY) => {
     button.setAttribute("role", "menuitem");
     menu.appendChild(button);
   };
-  if (recycle) {
+  if (background) {
+    renderExplorerBackgroundMenu(menu, win.currentFolderId);
+  } else if (recycle) {
     add("Restore", "restore", !selected.length);
     add("Delete Permanently", "permanent", !selected.length);
     add("Properties", "properties", selected.length !== 1);
@@ -1798,17 +1869,21 @@ const openExplorerContextMenu = (win, clientX, clientY) => {
   const rect = win.el.getBoundingClientRect();
   menu.style.left = `${Math.max(0, Math.min(clientX - rect.left, rect.width - menu.offsetWidth - 2))}px`;
   menu.style.top = `${Math.max(25, Math.min(clientY - rect.top, rect.height - menu.offsetHeight - 2))}px`;
-  // With no enabled command, the menu itself takes the focus, so Escape
-  // still closes it.
-  menu.tabIndex = -1;
-  (menu.querySelector("button:not(:disabled)") || menu).focus();
+  // Every menu has an enabled command: Copy or Restore for items, and View
+  // for the folder.
+  menu.querySelector("button:not(:disabled)").focus();
   menu.addEventListener("click", async (event) => {
     try {
-      const command = event.target.dataset.command;
-      if (!command) return;
+      const button = event.target.closest("button");
+      const command = button?.dataset.command || button?.dataset.action;
+      if (!command || button.disabled) return;
       // The menu closes first, so a dialog that the command opens gives the
       // focus back to the list when it closes.
       close();
+      if (background) {
+        await runExplorerBackgroundCommand(win, command);
+        return;
+      }
       if (command === "open") openExplorerNode(win, fs.getNode(selected[0]));
       if (command === "cut") fileOps.cut(selected);
       if (command === "copy") fileOps.copy(selected);
@@ -1822,7 +1897,12 @@ const openExplorerContextMenu = (win, clientX, clientY) => {
     }
   });
   menu.addEventListener("keydown", (event) => {
-    const buttons = [...menu.querySelectorAll("button:not(:disabled)")];
+    // The keys move only among the items of the menu or submenu that has
+    // the focus.
+    const scope = event.target.closest('[role="menu"]') || menu;
+    const buttons = [...scope.querySelectorAll("button:not(:disabled)")].filter(
+      (button) => button.closest('[role="menu"]') === scope,
+    );
     const index = buttons.indexOf(document.activeElement);
     if (event.key === "Escape") {
       close();

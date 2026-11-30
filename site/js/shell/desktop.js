@@ -870,24 +870,34 @@ const reopenDesktopRename = (old) => {
   }
 };
 
-const addDesktopMenuItem = (
+// The desktop and Explorer build their context menus from these items.
+// A radio item, such as a view in the View submenu, shows a bullet when it
+// is the checked one, like XP.
+const addContextMenuItem = (
   menu,
   label,
   action,
-  { disabled = false, checked = false, defaultItem = false } = {},
+  {
+    disabled = false,
+    checked = false,
+    defaultItem = false,
+    radio = false,
+  } = {},
 ) => {
   const button = document.createElement("button");
   button.type = "button";
-  button.role = "menuitem";
   button.dataset.action = action;
   button.disabled = disabled;
   button.classList.toggle("context-default", defaultItem);
-  button.setAttribute("role", checked ? "menuitemcheckbox" : "menuitem");
-  if (checked) button.setAttribute("aria-checked", "true");
+  button.setAttribute(
+    "role",
+    radio ? "menuitemradio" : checked ? "menuitemcheckbox" : "menuitem",
+  );
+  if (checked || radio) button.setAttribute("aria-checked", String(checked));
   const gutter = document.createElement("span");
   gutter.className = "context-check";
   gutter.setAttribute("aria-hidden", "true");
-  gutter.textContent = checked ? "✓" : "";
+  gutter.textContent = checked ? (radio ? "•" : "✓") : "";
   const text = document.createElement("span");
   text.className = "context-label";
   text.textContent = label;
@@ -895,7 +905,7 @@ const addDesktopMenuItem = (
   menu.appendChild(button);
 };
 
-const addDesktopSubmenu = (menu, label, buildItems) => {
+const addContextSubmenu = (menu, label, buildItems) => {
   const parent = document.createElement("div");
   parent.className = "context-parent";
   const button = document.createElement("button");
@@ -959,11 +969,60 @@ const addDesktopSubmenu = (menu, label, buildItems) => {
   menu.appendChild(parent);
 };
 
-const addDesktopSeparator = (menu) => {
+const addContextSeparator = (menu) => {
   const separator = document.createElement("span");
   separator.className = "context-separator";
   separator.setAttribute("aria-hidden", "true");
   menu.appendChild(separator);
+};
+
+// XP's New submenu puts Folder first and the file types after a separator,
+// by name. Upload from Computer is this site's own way to add files.
+const addNewItemSubmenu = (menu) =>
+  addContextSubmenu(menu, "New", (submenu) => {
+    addContextMenuItem(submenu, "Folder", "new-folder");
+    addContextSeparator(submenu);
+    addContextMenuItem(submenu, "Bitmap Image", "new-bitmap");
+    addContextMenuItem(submenu, "Text Document", "new-text");
+    addContextSeparator(submenu);
+    addContextMenuItem(submenu, "Upload from Computer...", "upload");
+  });
+
+// Makes the item that a New command names in the folder. It returns null
+// for any other command.
+const createNewItem = (folderId, action) => {
+  if (action === "new-folder")
+    return fileOps.createFolder(folderId, "New Folder");
+  if (action === "new-bitmap")
+    return fileOps.createFile(folderId, "New Bitmap Image.bmp");
+  if (action === "new-text")
+    return fileOps.createFile(folderId, "New Text Document.txt");
+  return null;
+};
+
+// Asks for files on the user's computer and copies them into the folder.
+// `done` runs after the copy, also when it fails.
+const uploadIntoFolder = (folderId, done) => {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = true;
+  input.addEventListener(
+    "change",
+    async () => {
+      // Like a drop: a name in use is a question, never a new name.
+      try {
+        await importIntoFolder(folderId, () =>
+          fileOps.importItemsFromFiles(input.files),
+        );
+      } catch (error) {
+        await alertError(error, "The file operation failed.", "File operation");
+      } finally {
+        done();
+      }
+    },
+    { once: true },
+  );
+  input.click();
 };
 
 const renderDesktopContextMenu = (menu, itemId) => {
@@ -977,85 +1036,79 @@ const renderDesktopContextMenu = (menu, itemId) => {
   menu.dataset.itemId = itemId || "";
 
   if (itemId === "__recycle-bin") {
-    addDesktopMenuItem(menu, "Open", "open", { defaultItem: true });
-    addDesktopMenuItem(menu, "Explore", "explore");
-    addDesktopMenuItem(menu, "Empty Recycle Bin", "empty-recycle-bin", {
+    addContextMenuItem(menu, "Open", "open", { defaultItem: true });
+    addContextMenuItem(menu, "Explore", "explore");
+    addContextMenuItem(menu, "Empty Recycle Bin", "empty-recycle-bin", {
       disabled: !fs.getChildren(fs.RECYCLE_BIN).length,
     });
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Create Shortcut", "create-recycle-shortcut");
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Properties", "recycle-properties");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Create Shortcut", "create-recycle-shortcut");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Properties", "recycle-properties");
   } else if (itemId === "__my-computer") {
-    addDesktopMenuItem(menu, "Open", "open", { defaultItem: true });
-    addDesktopMenuItem(menu, "Explore", "explore-my-computer");
-    addDesktopMenuItem(menu, "Search...", "search-my-computer");
+    addContextMenuItem(menu, "Open", "open", { defaultItem: true });
+    addContextMenuItem(menu, "Explore", "explore-my-computer");
+    addContextMenuItem(menu, "Search...", "search-my-computer");
 
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Create Shortcut", "create-computer-shortcut");
-    addDesktopMenuItem(menu, "Delete", "hide-my-computer");
-    addDesktopMenuItem(menu, "Rename", "rename-my-computer");
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Properties", "computer-properties");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Create Shortcut", "create-computer-shortcut");
+    addContextMenuItem(menu, "Delete", "hide-my-computer");
+    addContextMenuItem(menu, "Rename", "rename-my-computer");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Properties", "computer-properties");
   } else if (itemId) {
-    addDesktopMenuItem(menu, "Open", "open");
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Cut", "cut", { disabled: !movable });
-    addDesktopMenuItem(menu, "Copy", "copy", { disabled: !allFilesystem });
-    addDesktopMenuItem(menu, "Delete", "delete", { disabled: !movable });
-    addDesktopMenuItem(menu, "Rename", "rename", {
+    addContextMenuItem(menu, "Open", "open");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Cut", "cut", { disabled: !movable });
+    addContextMenuItem(menu, "Copy", "copy", { disabled: !allFilesystem });
+    addContextMenuItem(menu, "Delete", "delete", { disabled: !movable });
+    addContextMenuItem(menu, "Rename", "rename", {
       disabled: !movable || selectedFsIds.length !== 1,
     });
-    addDesktopSeparator(menu);
+    addContextSeparator(menu);
     const selectedIds = getSelectedDesktopIds();
-    addDesktopMenuItem(menu, "Properties", "item-properties", {
+    addContextMenuItem(menu, "Properties", "item-properties", {
       disabled:
         selectedIds.length !== 1 || !desktopPropertiesItem(selectedIds[0]),
     });
   } else {
-    addDesktopSubmenu(menu, "Arrange Icons By", (submenu) => {
-      addDesktopMenuItem(submenu, "Name", "sort-name", {
+    addContextSubmenu(menu, "Arrange Icons By", (submenu) => {
+      addContextMenuItem(submenu, "Name", "sort-name", {
         checked: settings.sort === "name",
       });
-      addDesktopMenuItem(submenu, "Size", "sort-size", {
+      addContextMenuItem(submenu, "Size", "sort-size", {
         checked: settings.sort === "size",
       });
-      addDesktopMenuItem(submenu, "Type", "sort-type", {
+      addContextMenuItem(submenu, "Type", "sort-type", {
         checked: settings.sort === "type",
       });
-      addDesktopMenuItem(submenu, "Modified", "sort-modified", {
+      addContextMenuItem(submenu, "Modified", "sort-modified", {
         checked: settings.sort === "modified",
       });
-      addDesktopSeparator(submenu);
-      addDesktopMenuItem(submenu, "Auto Arrange", "auto-arrange", {
+      addContextSeparator(submenu);
+      addContextMenuItem(submenu, "Auto Arrange", "auto-arrange", {
         checked: settings.autoArrange,
       });
-      addDesktopMenuItem(submenu, "Align to Grid", "align-grid", {
+      addContextMenuItem(submenu, "Align to Grid", "align-grid", {
         checked: settings.alignToGrid,
       });
-      addDesktopSeparator(submenu);
-      addDesktopMenuItem(submenu, "Show Desktop Icons", "show-icons", {
+      addContextSeparator(submenu);
+      addContextMenuItem(submenu, "Show Desktop Icons", "show-icons", {
         checked: settings.showIcons !== false,
       });
     });
-    addDesktopMenuItem(menu, "Refresh", "refresh");
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Paste", "paste", {
+    addContextMenuItem(menu, "Refresh", "refresh");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Paste", "paste", {
       disabled: !fileOps.canPaste(fs.DESKTOP),
     });
-    addDesktopMenuItem(menu, "Paste Shortcut", "paste-shortcut", {
+    addContextMenuItem(menu, "Paste Shortcut", "paste-shortcut", {
       disabled: true,
     });
-    addDesktopSeparator(menu);
-    addDesktopSubmenu(menu, "New", (submenu) => {
-      addDesktopMenuItem(submenu, "Folder", "new-folder");
-      addDesktopMenuItem(submenu, "Text Document", "new-text");
-      addDesktopMenuItem(submenu, "Bitmap Image", "new-bitmap");
-      addDesktopSeparator(submenu);
-      addDesktopMenuItem(submenu, "Upload from Computer...", "upload");
-    });
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Properties", "properties");
+    addContextSeparator(menu);
+    addNewItemSubmenu(menu);
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Properties", "properties");
   }
 };
 
@@ -1137,48 +1190,13 @@ const setupDesktopContextMenu = () => {
         document.getElementById("desktop-icons").hidden = !showIcons;
       } else if (action === "refresh") {
         refreshDesktop();
-      } else if (
-        action === "new-folder" ||
-        action === "new-text" ||
-        action === "new-bitmap"
-      ) {
-        const node =
-          action === "new-folder"
-            ? await fileOps.createFolder(fs.DESKTOP, "New Folder")
-            : await fileOps.createFile(
-                fs.DESKTOP,
-                action === "new-bitmap"
-                  ? "New Bitmap Image.bmp"
-                  : "New Text Document.txt",
-              );
+      } else if (action.startsWith("new-")) {
+        const node = await createNewItem(fs.DESKTOP, action);
         refreshDesktop();
         selectDesktopIcon(node.id);
         beginDesktopRename(node.id);
       } else if (action === "upload") {
-        const input = document.createElement("input");
-        input.type = "file";
-        input.multiple = true;
-        input.addEventListener(
-          "change",
-          async () => {
-            // Like a drop: a name in use is a question, never a new name.
-            try {
-              await importIntoFolder(fs.DESKTOP, () =>
-                fileOps.importItemsFromFiles(input.files),
-              );
-            } catch (error) {
-              await alertError(
-                error,
-                "The file operation failed.",
-                "File operation",
-              );
-            } finally {
-              refreshDesktop();
-            }
-          },
-          { once: true },
-        );
-        input.click();
+        uploadIntoFolder(fs.DESKTOP, refreshDesktop);
       } else if (action === "paste") {
         pasteIntoFolder(fs.DESKTOP);
       } else if (action === "open") {

@@ -167,6 +167,30 @@ describe("desktop", () => {
     expect(b.classList.contains("selected")).toBeFalse();
   });
 
+  test("the New submenu lists Folder, then the file types by name, like XP", async () => {
+    const s = await login(await loadShell());
+    const submenu = [...openMenu(s).querySelectorAll(".context-parent")]
+      .find(
+        (parent) =>
+          parent.querySelector(".context-label").textContent === "New",
+      )
+      .querySelector(".context-submenu");
+    expect(
+      [...submenu.children].map((child) =>
+        child.matches(".context-separator")
+          ? "-"
+          : child.querySelector(".context-label").textContent,
+      ),
+    ).toEqual([
+      "Folder",
+      "-",
+      "Bitmap Image",
+      "Text Document",
+      "-",
+      "Upload from Computer...",
+    ]);
+  });
+
   test("keeps context menu arrow keys at their own submenu level", async () => {
     const s = await login(await loadShell());
     const menu = openMenu(s);

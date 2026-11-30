@@ -497,11 +497,7 @@ document.addEventListener("keydown", async (e) => {
         ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)
       ) {
         e.preventDefault();
-        const target = findItemInDirection(
-          desktopIcon,
-          desktopIcons,
-          e.key,
-        );
+        const target = findItemInDirection(desktopIcon, desktopIcons, e.key);
         if (!target) return;
         if (!e.ctrlKey && !e.shiftKey)
           selectDesktopIcon(target.dataset.desktopId);
@@ -618,14 +614,17 @@ document.addEventListener("keydown", async (e) => {
       }
       if (e.shiftKey && e.key === "F10") {
         e.preventDefault();
-        // The menu opens at the focused item, else at the first selected
+        // With nothing selected, the menu is the folder's own menu, like
+        // XP. It opens at the focused item, else at the first selected
         // item, else at the list.
         const rect = (
           explorerItem ||
           explorerSurface.querySelector(".explorer-item.selected") ||
           explorerSurface
         ).getBoundingClientRect();
-        openExplorerContextMenu(explorerWin, rect.left, rect.bottom);
+        openExplorerContextMenu(explorerWin, rect.left, rect.bottom, {
+          background: !selected.length,
+        });
         return;
       }
     }

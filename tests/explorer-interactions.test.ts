@@ -515,3 +515,200 @@ test("Control Panel navigates categories, classic view and settings destinations
     !!s.document.querySelector('.xp-window[data-game="__search"]'),
   ).toBeTrue();
 });
+
+test("a right-click on the empty list opens the folder's menu, like XP", async () => {
+  const h = await setup();
+  const { s, fs, win, folder, file } = h;
+  const list = () => win.querySelector(".explorer-items");
+  const menu = () => win.querySelector(".explorer-context-menu");
+  // The press before a right-click clears the selection, like XP.
+  const backgroundMenu = (target = list()) => {
+    target.dispatchEvent(
+      new s.window.PointerEvent("pointerdown", { bubbles: true, button: 2 }),
+    );
+    const event = new s.window.MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    expect(event.defaultPrevented).toBeTrue();
+    return menu();
+  };
+  // The menu as text: "-" is a separator, "▸" a submenu, "(gray)" a
+  // disabled item.
+  const shape = (entries) =>
+    [...entries.children].map((child) => {
+      if (child.matches(".context-separator")) return "-";
+      if (child.matches(".context-parent"))
+        return `${child.querySelector(".context-label").textContent} ▸`;
+      const label = child.querySelector(".context-label").textContent;
+      return child.disabled ? `${label} (gray)` : label;
+    });
+  const choose = async (action) => {
+    menu().querySelector(`[data-action="${action}"]`).click();
+    await flushShell();
+  };
+  const selected = () =>
+    [...win.querySelectorAll(".explorer-item.selected")].map(
+      (entry) => entry.dataset.nodeId,
+    );
+  const children = () => fs.getChildren(folder.id).map((node) => node.name);
+
+  h.item(file.id).click();
+  expect(selected()).toEqual([file.id]);
+  // The order and separators of XP's folder menu, with an empty clipboard.
+  expect(shape(backgroundMenu())).toEqual([
+    "View ▸",
+    "-",
+    "Refresh",
+    "-",
+    "Paste (gray)",
+    "Paste Shortcut (gray)",
+    "-",
+    "New ▸",
+    "-",
+    "Properties",
+  ]);
+  expect(selected()).toEqual([]);
+  // The keys move among the menu's own items, not into a submenu.
+  expect(s.document.activeElement.textContent).toBe("View");
+  h.key(s.document.activeElement, "ArrowDown");
+  expect(s.document.activeElement.dataset.action).toBe("refresh");
+  // The gray Paste items take no focus.
+  h.key(s.document.activeElement, "ArrowDown");
+  expect(s.document.activeElement.textContent).toBe("New");
+  h.key(s.document.activeElement, "ArrowDown");
+  expect(s.document.activeElement.dataset.action).toBe("folder-properties");
+  h.key(s.document.activeElement, "ArrowDown");
+  expect(s.document.activeElement.textContent).toBe("View");
+  // A gray item does nothing, and the menu stays open.
+  menu().querySelector('[data-action="paste"] .context-label').click();
+  await flushShell();
+  expect(menu()).not.toBeNull();
+  // View lists the views of the folder, and a bullet marks the open one.
+  const views = menu().querySelector(".context-submenu");
+  expect(shape(views)).toEqual([
+    "Thumbnails",
+    "Tiles",
+    "Icons",
+    "List",
+    "Details",
+  ]);
+  const tiles = views.querySelector('[data-action="tiles"]');
+  expect(tiles.getAttribute("role")).toBe("menuitemradio");
+  expect(tiles.getAttribute("aria-checked")).toBe("true");
+  expect(tiles.querySelector(".context-check").textContent).toBe("•");
+  expect(
+    views.querySelector('[data-action="details"]').getAttribute("aria-checked"),
+  ).toBe("false");
+  await choose("details");
+  expect(menu()).toBeNull();
+  expect(list().dataset.view).toBe("details");
+  expect(
+    backgroundMenu()
+      .querySelector('[data-action="details"]')
+      .querySelector(".context-check").textContent,
+  ).toBe("•");
+  // Refresh draws the list again.
+  const before = h.item(file.id);
+  await choose("refresh");
+  expect(h.item(file.id)).not.toBe(before);
+  // Paste works when the clipboard holds a file.
+  s.window.FileOperations.copy([file.id]);
+  expect(shape(backgroundMenu())[4]).toBe("Paste");
+  await choose("paste");
+  await flushShell();
+  expect(children().length).toBe(3);
+  // New makes the item, selects only it and opens its name for a change.
+  expect(
+    shape(backgroundMenu().querySelectorAll(".context-submenu")[1]),
+  ).toEqual([
+    "Folder",
+    "-",
+    "Bitmap Image",
+    "Text Document",
+    "-",
+    "Upload from Computer...",
+  ]);
+  await choose("new-folder");
+  const made = fs.findChild(folder.id, "New Folder");
+  expect(made.type).toBe("folder");
+  expect(selected()).toEqual([made.id]);
+  const rename = win.querySelector(".explorer-rename");
+  expect(s.document.activeElement).toBe(rename);
+  rename.value = "Projects";
+  h.key(rename, "Enter");
+  await flushShell();
+  expect(fs.getNode(made.id).name).toBe("Projects");
+  backgroundMenu();
+  await choose("new-text");
+  expect(fs.findChild(folder.id, "New Text Document.txt").type).toBe("file");
+  h.key(win.querySelector(".explorer-rename"), "Escape");
+  await flushShell();
+  backgroundMenu();
+  await choose("new-bitmap");
+  expect(fs.findChild(folder.id, "New Bitmap Image.bmp").ext).toBe(".bmp");
+  h.key(win.querySelector(".explorer-rename"), "Escape");
+  await flushShell();
+  // Upload from Computer copies the picked files into the folder.
+  let picker;
+  const createElement = s.document.createElement.bind(s.document);
+  s.document.createElement = (tag, ...args) => {
+    const element = createElement(tag, ...args);
+    if (tag === "input") {
+      picker = element;
+      element.click = () => {};
+    }
+    return element;
+  };
+  backgroundMenu();
+  await choose("upload");
+  s.document.createElement = createElement;
+  Object.defineProperty(picker, "files", {
+    value: [new s.window.File(["up"], "upload.txt", { type: "text/plain" })],
+  });
+  picker.dispatchEvent(new s.window.Event("change"));
+  for (let i = 0; i < 5; i += 1) await flushShell();
+  expect(fs.findChild(folder.id, "upload.txt").type).toBe("file");
+  // Properties shows the folder's own properties.
+  backgroundMenu();
+  await choose("folder-properties");
+  expect(
+    [...s.document.querySelectorAll(".xp-dialog")].at(-1).textContent,
+  ).toContain("Fixture");
+  [...s.document.querySelectorAll(".xp-dialog .dlg-buttons button")]
+    .find((button) => button.textContent === "Cancel")
+    ?.click();
+  await flushShell();
+  // A right-click on an item still opens the item's menu.
+  expect(
+    h.context(file.id).querySelector('[data-command="open"]'),
+  ).not.toBeNull();
+  h.key(s.document.activeElement, "Escape");
+  // My Computer and the Recycle Bin take no new items, so their menu has
+  // no Paste and no New.
+  for (const id of [fs.MY_COMPUTER, fs.RECYCLE_BIN]) {
+    fs.open(id);
+    await flushShell();
+    expect(shape(backgroundMenu())).toEqual([
+      "View ▸",
+      "-",
+      "Refresh",
+      "-",
+      "Properties",
+    ]);
+    h.key(s.document.activeElement, "Escape");
+  }
+  // Shift+F10 with nothing selected opens the same menu.
+  list().focus();
+  h.key(list(), "F10");
+  list().dispatchEvent(
+    new s.window.KeyboardEvent("keydown", {
+      key: "F10",
+      shiftKey: true,
+      bubbles: true,
+    }),
+  );
+  expect(shape(menu()).at(-1)).toBe("Properties");
+  expect(menu().querySelector("[data-command]")).toBeNull();
+});

@@ -4,6 +4,7 @@ import { createControlPanel } from "./control-panel.js";
 export const createSystemRuntime = (context) => {
   const {
     EXPLORER_VIEWS,
+    EXPLORER_VIEW_LABELS,
     XPDialogs,
     canRotatePicture,
     closeGameWindow,
@@ -18,6 +19,7 @@ export const createSystemRuntime = (context) => {
     fs,
     navigateExplorer,
     openAboutWindows,
+    openExplorerContextMenu,
 
     openSearchDialog,
     openShellProperties,
@@ -63,15 +65,6 @@ export const createSystemRuntime = (context) => {
       if (!id) return null;
     }
     return id;
-  };
-
-  const EXPLORER_VIEW_LABELS = {
-    filmstrip: "Filmstrip",
-    thumbnails: "Thumbnails",
-    tiles: "Tiles",
-    icons: "Icons",
-    list: "List",
-    details: "Details",
   };
 
   const loadPicture = (url) =>
@@ -443,6 +436,15 @@ export const createSystemRuntime = (context) => {
             .forEach((item) => item.classList.remove("selected"));
           renderExplorerSelection(win);
         }
+      });
+      // A right-click on the empty part of the list opens the folder's own
+      // menu, like XP. The press before it has cleared the selection.
+      main.addEventListener("contextmenu", (event) => {
+        if (event.target.closest(".explorer-item, .explorer-filmstrip")) return;
+        event.preventDefault();
+        openExplorerContextMenu(win, event.clientX, event.clientY, {
+          background: true,
+        });
       });
 
       // Rotations of one window run one after another, so each one starts
