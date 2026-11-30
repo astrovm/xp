@@ -68,7 +68,9 @@ const toolbarEntries = (id) => {
           key === "__show-desktop"
             ? "Show Desktop"
             : desktopEntry?.querySelector(".icon-label")?.textContent ||
-              (gamesList[key] ? formatGameTitle(key) : node?.name) ||
+              (gamesList[key]
+                ? formatGameTitle(key)
+                : node && XPDialogs.displayName(node)) ||
               // Entries without a node or game are system shortcuts.
               systemShortcuts[key].title,
         icon:

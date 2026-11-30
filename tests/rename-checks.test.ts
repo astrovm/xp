@@ -6,6 +6,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 
 afterEach(cleanupShells);
@@ -113,7 +114,7 @@ const renameOnDesktop = async (s, id) => {
 };
 
 test("a rename box drops the characters that a name cannot have and shows XP's balloon", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "Alpha");
   const win = await openDocuments(s);
@@ -293,7 +294,7 @@ test("an Explorer rename to a name in use shows XP's error and opens the box aga
 });
 
 test("a desktop rename to a name in use shows XP's error and opens the box again", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const first = fs.createFile(fs.DESKTOP, "first.txt", { content: "" });
   fs.createFile(fs.DESKTOP, "second.txt", { content: "" });
@@ -347,7 +348,7 @@ test("Save As refuses a name with a character Windows does not allow", async () 
 
 // The texts below come from Explorer in an XP SP3 virtual machine.
 test("rename boxes act on each refused name like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.MY_DOCUMENTS, "file1.txt", { content: "" });
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "fold");
@@ -423,7 +424,7 @@ test("rename boxes act on each refused name like XP", async () => {
 });
 
 test("a desktop rename box keeps the old name for an empty or device name", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.DESKTOP, "note.txt", { content: "" });
   await settle();
@@ -636,7 +637,7 @@ const EXTENSION_QUESTION = {
 };
 
 test("an Explorer rename asks before it changes the extension of a known file type, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const text = fs.createFile(fs.MY_DOCUMENTS, "notes.txt", { content: "" });
   const win = await openDocuments(s);
@@ -699,7 +700,7 @@ test("an Explorer rename asks before it changes the extension of a known file ty
 });
 
 test("a desktop rename asks before it changes the extension of a known file type, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.DESKTOP, "photo.png", { content: "" });
   await settle();
@@ -734,7 +735,7 @@ test("a desktop rename asks before it changes the extension of a known file type
 // In the XP VM, with the extensions shown, every rename box selects the
 // whole name, the extension too.
 test("every rename box selects the whole name with its extension, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.MY_DOCUMENTS, "note.txt", { content: "" });
   const icon = fs.createFile(fs.DESKTOP, "memo.txt", { content: "" });

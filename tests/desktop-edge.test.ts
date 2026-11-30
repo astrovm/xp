@@ -5,6 +5,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 
 afterEach(cleanupShells);
@@ -92,7 +93,7 @@ test("desktop icons sort by type and date and select ranges from the keyboard an
 });
 
 test("renaming desktop files and system icons commits, cancels, and reports errors", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.DESKTOP, "rename.txt");
   await settle();
@@ -245,7 +246,7 @@ test("legacy icon positions yield to a position the desktop file already has", a
 });
 
 test("desktop renames finish once even when focus leaves after committing", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.DESKTOP, "once.txt");
   await settle();

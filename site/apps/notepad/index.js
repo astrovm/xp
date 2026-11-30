@@ -30,9 +30,15 @@ const mountNotepad = (context, instance) => {
   // until Save As writes one.
   let looseName = null;
 
+  // Like XP's GetFileTitle, the title hides a known extension when Folder
+  // Options hide it.
   const updateTitle = () => {
     const node = win.nodeId && fs.getNode(win.nodeId);
-    const documentName = node?.name || looseName || "Untitled";
+    const documentName = node
+      ? XPDialogs.displayName(node)
+      : looseName
+        ? XPDialogs.displayFileName(looseName)
+        : "Untitled";
     const title = `${documentName} - Notepad`;
     context.setTitle(title);
   };

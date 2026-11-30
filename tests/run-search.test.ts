@@ -230,7 +230,7 @@ test("Search lists games and applications and opens them", async () => {
   fs.createFile(folder.id, "Unique Search File.txt");
   const mixed = await search("Unique Search", "all");
   expect(mixed.map((item) => item.querySelector("b").textContent)).toEqual([
-    "Unique Search File.txt",
+    "Unique Search File",
     "Unique Search Folder",
   ]);
   mixed[0].click();
@@ -275,7 +275,7 @@ test("Run opens a program with the file or folder that follows it, like XP", asy
   const note = fs.createFile(folder.id, "a b.txt", { content: "hello" });
   const folderPath = fs.getPath(folder.id);
   await run(s, `notepad "${fs.getPath(note.id)}" "C:\\other.txt"`);
-  expect(windowTitles(s)).toContain("a b.txt - Notepad");
+  expect(windowTitles(s)).toContain("a b - Notepad");
   await run(s, `"explorer.exe" "${folderPath}"`);
   expect(
     s.document.querySelector(
@@ -337,7 +337,7 @@ test("Run gives XP's messages for a program's missing file or folder", async () 
   await run(s, `notepad "${missing}"`);
   await answer(s, "yes");
   expect(fs.getNode(fs.resolvePath(missing)).type).toBe("file");
-  expect(windowTitles(s)).toContain("new note.txt - Notepad");
+  expect(windowTitles(s)).toContain("new note - Notepad");
   s.document
     .querySelector('.xp-window[data-game="__notepad"] .close-btn')
     .click();
@@ -371,15 +371,15 @@ test("Run gives a program's relative path from the profile folder, like XP", asy
   );
   await answer(s, "yes");
   expect(fs.resolvePath(`${profile}\\a.txt`) === null).toBeFalse();
-  expect(windowTitles(s)).toContain("a.txt - Notepad");
+  expect(windowTitles(s)).toContain("a - Notepad");
   await closeNotepad();
   fs.createFile(fs.USER_PROFILE, "b.txt", { content: "in the profile" });
   await run(s, "notepad b.txt");
-  expect(windowTitles(s)).toContain("b.txt - Notepad");
+  expect(windowTitles(s)).toContain("b - Notepad");
   await closeNotepad();
   // A name with no extension gets ".txt", like XP's Notepad.
   await run(s, "notepad b");
-  expect(windowTitles(s)).toContain("b.txt - Notepad");
+  expect(windowTitles(s)).toContain("b - Notepad");
   await closeNotepad();
   await run(s, "notepad foo");
   expect(lastDialog(s).textContent).toContain(
@@ -387,7 +387,7 @@ test("Run gives a program's relative path from the profile folder, like XP", asy
   );
   await answer(s, "yes");
   expect(fs.resolvePath(`${profile}\\foo.txt`) === null).toBeFalse();
-  expect(windowTitles(s)).toContain("foo.txt - Notepad");
+  expect(windowTitles(s)).toContain("foo - Notepad");
   await closeNotepad();
   // Paint finds a picture in the profile folder too. The empty file is no
   // picture, so Paint's own message shows: Paint got the file.
@@ -456,7 +456,7 @@ test("Run gives Explorer its switches, like XP", async () => {
   await close();
   // A file opens with its program.
   await run(s, `explorer ${fs.getPath(note.id)}`);
-  expect(windowTitles(s)).toContain("pick.txt - Notepad");
+  expect(windowTitles(s)).toContain("pick - Notepad");
 });
 
 test("Run gives cmd its /c and /k commands, like XP", async () => {
@@ -547,5 +547,5 @@ test("Run's Notepad opens the file that it creates in stored documents", async (
   await answer(s, "yes");
   await settle();
   expect(s.document.querySelector(".xp-dialog") === null).toBeTrue();
-  expect(windowTitles(s)).toContain("stored.txt - Notepad");
+  expect(windowTitles(s)).toContain("stored - Notepad");
 });

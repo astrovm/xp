@@ -335,6 +335,7 @@ const systemApplicationContext = () => ({
   openAboutWindows,
   openControlPanel,
   openExplorerContextMenu,
+  openFolderOptions,
   openDateTimeProperties,
 
   openProjectSettings,

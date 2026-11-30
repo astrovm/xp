@@ -5,6 +5,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 afterEach(cleanupShells);
 const frame = (s) =>
@@ -304,7 +305,7 @@ test("dropping desktop files on folders moves them and dropping on Recycle Bin r
   }
 });
 test("desktop files can be created, renamed outside the field, copied, cut, and opened through menus", async () => {
-  const s = await login(await loadShell()),
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS })),
     fs = s.window.VirtualFS,
     ops = s.window.FileOperations;
   await action(s, "new-text");

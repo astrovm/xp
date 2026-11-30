@@ -270,7 +270,10 @@ const mountPaint = (shell, instance) => {
     status: true,
     opaque: true,
   };
-  const setTitle = () => shell.setTitle(`${fileName} - Paint`);
+  // Like XP's GetFileTitle, the title hides a known extension when Folder
+  // Options hide it.
+  const setTitle = () =>
+    shell.setTitle(`${globalThis.XPDialogs.displayFileName(fileName)} - Paint`);
   const updateFileCommandState = () => {
     for (const command of ["wallpaper-tiled", "wallpaper-centered"]) {
       root.querySelector(`[data-paint-command="${command}"]`).disabled =

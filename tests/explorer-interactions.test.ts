@@ -6,10 +6,11 @@ import {
   login,
   clickStartAction,
   flushShell,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 afterEach(cleanupShells);
-async function setup() {
-  const s = await login(await loadShell()),
+async function setup(options) {
+  const s = await login(await loadShell(options)),
     fs = s.window.VirtualFS;
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "Fixture"),
     child = fs.createFolder(folder.id, "Nested"),
@@ -79,7 +80,7 @@ test("Explorer delete asks once and restore/permanent delete affect the selected
   expect(h.fs.getNode(h.file.id)).toBeNull();
 });
 test("Explorer context menus support copy, cut, rename, properties and keyboard navigation", async () => {
-  const h = await setup();
+  const h = await setup({ initialStorage: SHOW_EXTENSIONS });
   await h.command(h.file.id, "copy");
   expect(h.s.window.FileOperations.getClipboard()).toMatchObject({
     mode: "copy",

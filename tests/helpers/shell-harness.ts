@@ -45,6 +45,10 @@ const readScript = async (path: string) => {
 export const flushShell = () =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
+// Folder Options with "Hide extensions for known file types" off. Tests of
+// what a rename does to an extension use it, as the XP VM checks did.
+export const SHOW_EXTENSIONS = { hideKnownExtensions: "false" };
+
 export async function loadShell({
   gameLibraryManager,
   initialStorage = {},

@@ -6,6 +6,7 @@ import {
   login,
   flushShell,
   clickStartAction,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 import { pressAltGr } from "./helpers/keys";
 afterEach(cleanupShells);
@@ -83,7 +84,7 @@ test("desktop system shortcuts rename, create links, open properties and hide My
   expect(icon("__my-computer") === null).toBeTrue();
 });
 test("desktop keyboard copy, cut, paste, rename and permanent delete update files", async () => {
-  const s = await login(await loadShell()),
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS })),
     fs = s.window.VirtualFS,
     ops = s.window.FileOperations;
   const file = fs.createFile(fs.DESKTOP, "keyboard.txt", { content: "text" });

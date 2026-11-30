@@ -42,11 +42,23 @@ position and size. It builds on the shared window and dialog pass.
 - The Recycle Bin shows Empty the Recycle Bin and Restore all items, this
   item, or the selected items only when they apply. Empty folders are blank.
 - Clicking empty space clears the selection.
+- Like a new XP, names hide the extensions of known file types, such as
+  ".txt" and ".jpg", in every view, on the desktop, in the Open and Save As
+  lists and in Notepad's and Paint's title bars. A rename box shows the name
+  without the hidden extension, and the new name keeps it. **Tools** →
+  **Folder Options** → **View** turns this off.
+- A right-click on the empty part of the list, or Shift+F10 with nothing
+  selected, opens the folder's menu: View, Refresh, Paste, Paste Shortcut,
+  New and Properties, with XP's separators.
 
 ## Astro XP adaptations
 
-- My Network Places, Favorites, and Tools are omitted because the simulation
-  has no network, favorites, or folder options.
+- My Network Places and Favorites are omitted because the simulation has no
+  network or favorites. Tools has only Folder Options, and Folder Options
+  has only its View tab with "Hide extensions for known file types".
+- The folder's menu has no Arrange Icons By and no Customize This Folder,
+  because this Explorer cannot sort a folder or change its look. Paste
+  Shortcut is always gray because the simulation makes no shortcut files.
 - Tasks with no simulation behind them are omitted: Publish this folder to
   the Web, Share this folder, slide shows, printing, and online ordering.
   They were shown disabled before.

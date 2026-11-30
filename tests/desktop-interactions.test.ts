@@ -1,6 +1,11 @@
 // @ts-nocheck -- Happy DOM supplies the browser objects.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { cleanupShells, loadShell, login } from "./helpers/shell-harness";
+import {
+  cleanupShells,
+  loadShell,
+  login,
+  SHOW_EXTENSIONS,
+} from "./helpers/shell-harness";
 afterEach(cleanupShells);
 
 describe("desktop", () => {
@@ -318,7 +323,7 @@ describe("desktop", () => {
 });
 
 test("a desktop rebuild keeps an open rename box without renaming", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.DESKTOP, "keep.txt", { content: "" });
   await new Promise((resolve) => setTimeout(resolve, 20));

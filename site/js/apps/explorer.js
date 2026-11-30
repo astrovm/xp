@@ -456,7 +456,7 @@ const wireSearchCompanion = (win) => {
       const label = document.createElement("span");
       label.className = "explorer-item-label";
       const name = document.createElement("b");
-      name.textContent = result.title || result.node.name;
+      name.textContent = result.title || XPDialogs.displayName(result.node);
       const description = document.createElement("small");
       description.textContent = result.command
         ? "Application"
@@ -760,11 +760,11 @@ const confirmRecycleDelete = (ids) => {
         ]
       : node.type === "folder"
         ? [
-            `Are you sure you want to remove the folder '${node.name}' and move all its contents to the Recycle Bin?`,
+            `Are you sure you want to remove the folder '${XPDialogs.displayName(node)}' and move all its contents to the Recycle Bin?`,
             "Confirm Folder Delete",
           ]
         : [
-            `Are you sure you want to send '${node.name}' to the Recycle Bin?`,
+            `Are you sure you want to send '${XPDialogs.displayName(node)}' to the Recycle Bin?`,
             "Confirm File Delete",
           ];
   // XP's delete questions close with No on Esc or the close button.
@@ -1081,7 +1081,9 @@ const systemFolderShortcuts = {
 // XP shows the All Users documents folder as "Shared Documents", and lists
 // the user's documents in My Computer as "<user name>'s Documents".
 const explorerDisplayName = (node) =>
-  node.id === fs.SHARED_DOCUMENTS ? "Shared Documents" : node.name;
+  node.id === fs.SHARED_DOCUMENTS
+    ? "Shared Documents"
+    : XPDialogs.displayName(node);
 
 // An item in the Recycle Bin, not the bin itself. Like XP, Explorer never
 // browses into a deleted folder.
@@ -1362,13 +1364,13 @@ const startExplorerRename = (win, nodeId) => {
   const node = fs.getNode(nodeId);
   const input = document.createElement("input");
   input.className = "explorer-rename";
-  input.value = node.name;
-  input.dataset.originalName = node.name;
+  input.value = XPDialogs.renameBoxText(node);
+  input.dataset.originalName = input.value;
   label.replaceWith(input);
   XPDialogs.guardFileName(input);
   input.focus();
-  // Like XP, with the extensions shown, the box selects the whole name,
-  // the extension too. The desktop and the file dialogs do the same.
+  // Like XP, the box selects the whole name, the extension too when it
+  // shows. The desktop and the file dialogs do the same.
   input.select();
   // Each rename ends once. Chrome fires blur while the box leaves the page,
   // so that blur finds the rename ended.
@@ -1384,7 +1386,7 @@ const startExplorerRename = (win, nodeId) => {
   const finish = async (commit, refocus) => {
     if (finished) return;
     finished = true;
-    const name = commit ? XPDialogs.renameBoxName(input.value) : null;
+    const name = commit ? XPDialogs.renamedName(node, input.value) : null;
     const changed = name !== null && name !== node.name;
     // Like XP, the box keeps the new name while the question shows. No
     // opens the box again with the old name, all selected.
@@ -2376,9 +2378,79 @@ fs.registerFolderHandler((folder) =>
   ),
 );
 
-// Keep open explorer windows and desktop shortcuts in sync with filesystem changes.
-const setupExplorerFilesystemSync = () =>
-  fs.subscribe(() => {
+// XP's Folder Options, from Tools in Explorer and from Control Panel. It
+// shows only the View tab, and in it only the setting that the simulation
+// has: "Hide extensions for known file types". XP opens one Folder Options
+// dialog, and opening it again brings it to the top.
+let folderOptionsDialog = null;
+const openFolderOptions = () => {
+  if (folderOptionsDialog) {
+    folderOptionsDialog.activate();
+    return;
+  }
+  const dialog = XPDialogs.createDialog({
+    title: "Folder Options",
+    modal: false,
+    help: true,
+  });
+  folderOptionsDialog = dialog;
+  dialog.onResult(() => (folderOptionsDialog = null));
+  dialog.el.classList.add("folder-options-dialog");
+  dialog.body.innerHTML = `
+    <div class="taskbar-properties-tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true">View</button>
+    </div>
+    <div class="taskbar-properties-panel folder-options-view" role="tabpanel">
+      <span class="folder-options-label">Advanced settings:</span>
+      <div class="folder-options-advanced" role="group" aria-label="Advanced settings">
+        <div class="folder-options-branch"><img src="${XP_ICON_PATHS["NewFolder.png"]}" alt="">Files and Folders</div>
+        <label class="folder-options-setting"><input type="checkbox" data-folder-option="hide-extensions">Hide extensions for known file types</label>
+      </div>
+      <button type="button" class="xp-btn folder-options-restore">Restore Defaults</button>
+    </div>
+    <div class="dlg-buttons taskbar-properties-buttons"></div>`;
+  const hide = dialog.body.querySelector(
+    '[data-folder-option="hide-extensions"]',
+  );
+  hide.checked = XPDialogs.hidesKnownExtensions();
+  const apply = XPDialogs.createDialogButton(
+    { id: "apply", label: "Apply" },
+    () => {
+      XPDialogs.setHideKnownExtensions(hide.checked);
+      apply.disabled = true;
+    },
+  );
+  apply.disabled = true;
+  const ok = XPDialogs.createDialogButton(
+    { id: "ok", label: "OK", isDefault: true },
+    () => {
+      if (!apply.disabled) apply.click();
+      dialog.close("ok");
+    },
+  );
+  const cancel = XPDialogs.createDialogButton(
+    { id: "cancel", label: "Cancel", isCancel: true },
+    () => dialog.close("cancel"),
+  );
+  dialog.defaultButton = ok;
+  dialog.body
+    .querySelector(".taskbar-properties-buttons")
+    .append(ok, cancel, apply);
+  hide.addEventListener("change", () => (apply.disabled = false));
+  // Restore Defaults sets the boxes as in a new XP. Apply or OK saves them.
+  dialog.body
+    .querySelector(".folder-options-restore")
+    .addEventListener("click", () => {
+      hide.checked = true;
+      apply.disabled = false;
+    });
+  hide.focus();
+};
+
+// Keep open explorer windows and desktop shortcuts in sync with filesystem
+// changes, and with Folder Options, which change how names show.
+const setupExplorerFilesystemSync = () => {
+  const refresh = () => {
     openWindows.forEach((win) => {
       if (win.type !== "system" || !win.currentFolderId) return;
       if (
@@ -2390,4 +2462,7 @@ const setupExplorerFilesystemSync = () =>
     });
     if (iconsBuilt) buildDesktopIcons();
     renderTaskButtons();
-  });
+  };
+  document.addEventListener(XPDialogs.FOLDER_OPTIONS_EVENT, refresh);
+  fs.subscribe(refresh);
+};

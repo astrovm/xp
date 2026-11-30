@@ -5,6 +5,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 
 afterEach(cleanupShells);
@@ -330,9 +331,8 @@ test("Details view lists the name, type and size of each item in its own column"
     "explorer-detail-type",
     "explorer-detail-modified",
   ]);
-  expect(row.querySelector(".explorer-item-label b").textContent).toBe(
-    "big.txt",
-  );
+  // Like XP, the name hides the extension of a known type.
+  expect(row.querySelector(".explorer-item-label b").textContent).toBe("big");
   expect(row.querySelector(".explorer-detail-size").textContent).toBe("28 KB");
   expect(row.querySelector(".explorer-detail-type").textContent).toBe(
     "Text Document",
@@ -894,7 +894,7 @@ test("files show XP's icon for their type", async () => {
 });
 
 test("Explorer gives the focus back to the list after menus, renames and new renders", async () => {
-  const h = await openShell();
+  const h = await openShell({ initialStorage: SHOW_EXTENSIONS });
   const { fs, s } = h;
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "Focus");
   const [a, b, c] = ["a.txt", "b.txt", "c.txt"].map((name) =>

@@ -564,8 +564,7 @@ const buildDesktopIcons = () => {
     (id) => systemShortcuts[id]?.desktop !== false,
   );
   const desktopSort = getDesktopLayoutSettings().sort;
-  const desktopNodeSortName = (node) =>
-    node.ext === ".game" ? node.name.slice(0, -node.ext.length) : node.name;
+  const desktopNodeSortName = (node) => XPDialogs.displayName(node);
   // localeCompare with options builds a new collator on every call.
   const desktopNameCollator = new Intl.Collator(undefined, {
     numeric: true,
@@ -630,9 +629,7 @@ const buildDesktopIcons = () => {
     label.className = "icon-label";
     label.textContent = system
       ? getDesktopSystemNames()[id] || formatGameTitle(id)
-      : node.ext === ".game"
-        ? node.name.slice(0, -node.ext.length)
-        : node.name;
+      : XPDialogs.displayName(node);
 
     icon.append(glyph, label);
     icon.addEventListener("click", (event) => {
@@ -728,9 +725,9 @@ const beginDesktopRename = (id) => {
   const label = icon.querySelector(".icon-label");
   const input = document.createElement("input");
   input.className = "desktop-rename";
-  input.value = node.name;
+  input.value = XPDialogs.renameBoxText(node);
   input.dataset.desktopId = id;
-  input.dataset.originalName = node.name;
+  input.dataset.originalName = input.value;
   label.replaceWith(input);
   XPDialogs.guardFileName(input);
   input.focus();
@@ -750,7 +747,7 @@ const beginDesktopRename = (id) => {
     if (finished) return;
     finished = true;
     document.removeEventListener("pointerdown", onOutsidePointerDown, true);
-    const name = save ? XPDialogs.renameBoxName(input.value) : null;
+    const name = save ? XPDialogs.renamedName(node, input.value) : null;
     const changed = name !== null && name !== node.name;
     // Like XP, the box keeps the new name while the question shows. No
     // opens the box again with the old name, all selected.

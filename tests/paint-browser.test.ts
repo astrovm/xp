@@ -169,7 +169,7 @@ test("Paint saves new and existing pictures, protects unsaved edits and reports 
     allFiles: false,
   });
   expect(h.writes[0][2]).toStartWith("data:image/bmp;base64,Qk");
-  expect(h.titles.at(-1)).toBe("drawing.bmp - Paint");
+  expect(h.titles.at(-1)).toBe("drawing - Paint");
   // Save As finds the file when it writes, and the Replace answer is the
   // only check, like Notepad's.
   expect(h.writes[0]).toHaveLength(3);
@@ -235,7 +235,7 @@ test("Paint opens valid images, rejects damaged files and respects canceled repl
   const h = await setup();
   await h.command("open");
   expect([h.canvas.width, h.canvas.height]).toEqual([8, 6]);
-  expect(h.titles.at(-1)).toBe("image.png - Paint");
+  expect(h.titles.at(-1)).toBe("image - Paint");
   await h.command("clear-image");
   const rejected = h.mounted.openFile({
     id: "another",
@@ -246,10 +246,10 @@ test("Paint opens valid images, rejects damaged files and respects canceled repl
   expect(await rejected).toBeFalse();
   await h.command("new");
   await h.answer("cancel");
-  expect(h.titles.at(-1)).toBe("image.png - Paint");
+  expect(h.titles.at(-1)).toBe("image - Paint");
   await h.command("open");
   await h.answer("cancel");
-  expect(h.titles.at(-1)).toBe("image.png - Paint");
+  expect(h.titles.at(-1)).toBe("image - Paint");
   await h.command("new");
   await h.answer("no");
   expect(h.titles.at(-1)).toBe("untitled - Paint");
@@ -263,7 +263,7 @@ test("Paint opens valid images, rejects damaged files and respects canceled repl
   await h.mounted.openFile({ id: "empty", name: "empty.png", content: "" });
   expect(h.messages.at(-1)[1]).toContain("Paint cannot read this file");
   await h.mounted.openFile({ id: "other", name: "other.bmp", content: "data" });
-  expect(h.titles.at(-1)).toBe("other.bmp - Paint");
+  expect(h.titles.at(-1)).toBe("other - Paint");
   // Save As keeps the open picture's type when Paint can write it.
   const saves = [];
   h.context.saveFile = async (options) => {

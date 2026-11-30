@@ -74,6 +74,7 @@ test("Classic View selects, opens and lists icons like Explorer", async () => {
   expect(icons().map((icon) => icon.textContent)).toEqual([
     "Date and Time",
     "Display",
+    "Folder Options",
     "Taskbar and Start Menu",
   ]);
 
@@ -84,10 +85,10 @@ test("Classic View selects, opens and lists icons like Explorer", async () => {
   command("open").click();
   expect(!!s.document.querySelector(".datetime-dialog")).toBeTrue();
   s.document.querySelector('.datetime-dialog [data-action="cancel"]').click();
-  icons()[2].dispatchEvent(
+  icons()[3].dispatchEvent(
     new s.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
   );
-  icons()[2].dispatchEvent(
+  icons()[3].dispatchEvent(
     new s.window.KeyboardEvent("keydown", { key: "a", bubbles: true }),
   );
   expect(!!s.document.querySelector(".taskbar-properties-dialog")).toBeTrue();
@@ -134,7 +135,7 @@ test("Classic View selects, opens and lists icons like Explorer", async () => {
   expect($(".control-panel-icons").dataset.view).toBe("icons");
   menu("view");
   command("refresh").click();
-  expect(icons()).toHaveLength(3);
+  expect(icons()).toHaveLength(4);
 });
 
 test("Control Panel's menus close, show About and close the window", async () => {

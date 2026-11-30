@@ -385,7 +385,6 @@ describe("Windows XP shell", () => {
       "power-options",
       "regional-language",
       "internet-options",
-      "folder-options",
       "network-connections",
     ]) {
       expect(
@@ -1400,7 +1399,7 @@ describe("Windows XP shell", () => {
     )!;
     expect(
       [...openDialog.querySelectorAll<HTMLElement>(".dlg-file-item")].some(
-        (item) => item.textContent?.trim().endsWith("sample.png"),
+        (item) => item.textContent?.trim().endsWith("sample"),
       ),
     ).toBeTrue();
     openDialog

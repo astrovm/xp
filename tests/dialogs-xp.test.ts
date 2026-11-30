@@ -5,6 +5,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 import { pressAltGr } from "./helpers/keys";
 afterEach(cleanupShells);
@@ -100,7 +101,7 @@ test("the ? button shows What's This help for a control", async () => {
 });
 
 test("file dialogs browse with places, back, the folder list, and file types", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   fs.createFile(fs.MY_DOCUMENTS, "notes.txt", { content: "" });
@@ -471,7 +472,7 @@ test("Look in opens with the mouse or keyboard and steps through folders", async
 });
 
 test("Views switches between XP's five list views", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   fs.createFile(fs.MY_DOCUMENTS, "notes.txt", { content: "hello" });
@@ -774,7 +775,7 @@ test("a file dialog that accepts an empty name remembers nothing", async () => {
 });
 
 test("Thumbnails view shows pictures, and other items keep their icons", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   const art = "data:image/png;base64,iVBORw0KGgo=";
@@ -929,7 +930,7 @@ test("Open and Save open a folder whose name is typed, like XP", async () => {
 });
 
 test("Save As and Open take patterns, paths and the file system's name rules, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   const sub = fs.createFolder(fs.MY_DOCUMENTS, "Sub");
@@ -1416,7 +1417,7 @@ test("the extension question follows XP's registered file types", async () => {
 });
 
 test("F2 renames a file in the Open and Save As lists, with Explorer's rules", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.MY_DOCUMENTS, "b.txt", { content: "" });

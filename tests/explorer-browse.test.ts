@@ -5,6 +5,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 
 afterEach(cleanupShells);
@@ -83,7 +84,7 @@ const finishRename = (s, value) => {
 };
 
 test("Explorer menus run file, edit, view and go-to commands", async () => {
-  const h = await openDocuments(),
+  const h = await openDocuments({ initialStorage: SHOW_EXTENSIONS }),
     { s, fs } = h;
   h.item(h.note.id).click();
   h.menu("file");

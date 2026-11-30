@@ -1079,6 +1079,55 @@
   ) =>
     message({ title, text, icon, buttons }).then((result) => result === "yes");
 
+  // Folder Options: "Hide extensions for known file types" is on in a new
+  // XP. It hides the extension of a type with a program, such as ".txt",
+  // and never of a type without one, such as ".xyz". A ".game" file is the
+  // simulation's shortcut, and like XP's ".lnk" it never shows its
+  // extension.
+  const HIDE_EXTENSIONS_KEY = "hideKnownExtensions";
+  const FOLDER_OPTIONS_EVENT = "xp-folder-options-change";
+  const hidesKnownExtensions = () => {
+    try {
+      return localStorage.getItem(HIDE_EXTENSIONS_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  };
+  // Explorer and the desktop show the new names at once, like XP.
+  const setHideKnownExtensions = (hide) => {
+    try {
+      localStorage.setItem(HIDE_EXTENSIONS_KEY, String(hide));
+    } catch {
+      // The setting lasts until the page closes.
+    }
+    document.dispatchEvent(new Event(FOLDER_OPTIONS_EVENT));
+  };
+  // The extension that a file name hides, or "" when it shows all of it.
+  const hiddenExtension = (name) => {
+    const extension = fs().extractExtension(name);
+    if (!extension) return "";
+    return extension === ".game" ||
+      (isKnownFileType(extension) && hidesKnownExtensions())
+      ? name.slice(name.length - extension.length)
+      : "";
+  };
+  // The name that the shell shows for a file name, like XP's GetFileTitle.
+  const displayFileName = (name) =>
+    name.slice(0, name.length - hiddenExtension(name).length);
+  // The name that the shell shows for an item. A folder shows all of it.
+  const displayName = (node) =>
+    node.type === "file" ? displayFileName(node.name) : node.name;
+  // A rename box shows the name without its hidden extension, and the new
+  // name keeps that extension, like XP. So "notes.txt" typed in the box of
+  // "a.txt" names the file "notes.txt.txt".
+  const renameBoxText = (node) => displayName(node);
+  const renamedName = (node, value) => {
+    const name = renameBoxName(value);
+    return name === null || node.type !== "file"
+      ? name
+      : name + hiddenExtension(node.name);
+  };
+
   // Explorer, the Desktop and the file dialogs check a rename the same way.
   // The name that a rename box gives, like XP: spaces and periods at the end
   // go away. An empty name, or a device name such as "con" with no
@@ -1849,7 +1898,7 @@
         input.className = "dlg-file-rename";
         input.dataset.ownKeys = "";
         input.setAttribute("aria-label", "Name");
-        input.value = node.name;
+        input.value = renameBoxText(node);
         list
           .querySelectorAll(".selected")
           .forEach((el) => el.classList.remove("selected"));
@@ -1864,7 +1913,7 @@
         const finish = async (commit, refocus) => {
           if (finished) return;
           finished = true;
-          const name = commit ? renameBoxName(input.value) : null;
+          const name = commit ? renamedName(node, input.value) : null;
           const changed = name !== null && name !== node.name;
           // Like XP, the box keeps the new name while the question shows. No
           // opens the box again with the old name, all selected.
@@ -2344,7 +2393,9 @@
             item.dataset.nodeId = child.id;
             const label = document.createElement("span");
             label.className = "dlg-file-item-name";
-            label.textContent = child.name;
+            // The list is a shell view, so it hides known extensions like
+            // Explorer. The File name box gets the whole name.
+            label.textContent = displayName(child);
             item.append(
               view === "thumbnails"
                 ? createThumbnail(child)
@@ -2547,6 +2598,13 @@
     showBalloon,
     guardFileName,
     renameBoxName,
+    renameBoxText,
+    renamedName,
+    hidesKnownExtensions,
+    setHideKnownExtensions,
+    FOLDER_OPTIONS_EVENT,
+    displayFileName,
+    displayName,
     confirmExtensionChange,
     alertRenameError,
     addWhatsThisHelp,

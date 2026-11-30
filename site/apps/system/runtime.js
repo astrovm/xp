@@ -20,6 +20,7 @@ export const createSystemRuntime = (context) => {
     navigateExplorer,
     openAboutWindows,
     openExplorerContextMenu,
+    openFolderOptions,
 
     openSearchDialog,
     openShellProperties,
@@ -499,7 +500,7 @@ export const createSystemRuntime = (context) => {
       chrome.className = "explorer-chrome";
       chrome.innerHTML = `
         <div class="explorer-menu-row">
-            <div class="explorer-menu-bar" role="menubar"><button data-explorer-menu="file">File</button><button data-explorer-menu="edit">Edit</button><button data-explorer-menu="view">View</button><button data-explorer-menu="help">Help</button></div>
+            <div class="explorer-menu-bar" role="menubar"><button data-explorer-menu="file">File</button><button data-explorer-menu="edit">Edit</button><button data-explorer-menu="view">View</button><button data-explorer-menu="tools">Tools</button><button data-explorer-menu="help">Help</button></div>
             <div class="explorer-brand" aria-hidden="true"><img src="assets/xp/WindowsFlag.png" alt=""></div>
         </div>
         <div class="explorer-toolbar" data-mouse-keeps-focus>
@@ -800,6 +801,9 @@ export const createSystemRuntime = (context) => {
             { label: "Refresh", action: "refresh" },
           ],
 
+          // XP's Tools menu also has the network drive commands and
+          // Synchronize, which the simulation does not have.
+          tools: [{ label: "Folder Options...", action: "folder-options" }],
           // The Views toolbar button.
           views: viewEntries,
           help: [
@@ -881,6 +885,7 @@ export const createSystemRuntime = (context) => {
             if (command === "refresh") renderExplorerItems(win);
 
             if (command === "about-windows") openAboutWindows();
+            if (command === "folder-options") openFolderOptions();
             return;
           }
           const subcommandButton = event.target.closest(
