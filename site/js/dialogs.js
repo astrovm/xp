@@ -346,6 +346,8 @@
 
   const BASE_Z_INDEX = 9000;
   const dialogStack = [];
+  // The number of dialogs that opened so far.
+  let dialogOpens = 0;
 
   const FOCUSABLE = [
     "button",
@@ -758,10 +760,11 @@
     let resultCallback = null;
 
     // Like XP, the owner gets the keys back, at the control that had them,
-    // unless a window became the active one while the dialog was open.
-    // Else, and for a dialog with no owner, the top item gets them: the
-    // window or modeless dialog that was used last, like the next window
-    // in XP's z-order. An open modal dialog is above the others. The Start
+    // unless a window became the active one while the dialog was open, or
+    // a dialog that opened after this one is still open, such as the
+    // warning of a program that New Task started. Else, and for a dialog
+    // with no owner, the top item gets them: the window or modeless dialog
+    // that was used last, like the next window in XP's z-order. The Start
     // button, and then the desktop, get them only when there is no such
     // item.
     const giveKeysTo = (element) => {
@@ -791,16 +794,20 @@
     };
     const giveKeysBack = () => {
       const used =
-        globalThis.XPShell?.windowActivations() !== activationsAtOpen;
+        globalThis.XPShell?.windowActivations() !== activationsAtOpen ||
+        dialogStack.some((entry) => entry.order > dialog.order);
       if (owned && !used && giveKeysTo(previouslyFocused)) return;
       if (giveKeysToTopItem() || giveKeysTo(previouslyFocused)) return;
       document.getElementById("desktop-icons").focus();
     };
 
+    dialogOpens += 1;
     const dialog = {
       el,
       body,
       modal,
+      // The open order, which tells the dialogs that opened after this one.
+      order: dialogOpens,
       lastFocused: null,
       defaultButton: null,
       accessKeys: new Map(),

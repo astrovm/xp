@@ -295,11 +295,83 @@ test("the window or the question that Run starts takes the keys, like XP", async
   };
   await click((await newTask()).querySelector('[data-action="cancel"]'));
   expect(has(taskManager)).toBeTrue();
+  // The warning, the new Run or the window that New Task starts takes the
+  // keys, not Task Manager behind it.
+  const startTask = async (command) => {
+    const input = (await newTask()).querySelector(".shell-dialog-input");
+    input.value = command;
+    key(s, input, "Enter");
+    await settle();
+  };
+  await startTask("explorer C:\\nosuch");
+  expect(lastDialog(s).textContent).toContain("does not exist");
+  expect(has(lastDialog(s))).toBeTrue();
+  await click(lastDialog(s).querySelector('[data-action="ok"]'));
+  expect(has(taskManager)).toBeTrue();
+  await startTask("run");
+  const runFromTask = s.document.querySelector(".run-dialog");
+  expect(runFromTask.querySelector(".title-text").textContent).toBe("Run");
+  expect(has(runFromTask)).toBeTrue();
+  await click(runFromTask.querySelector('[data-action="cancel"]'));
+  expect(windowOf("__notepad").classList.contains("active")).toBeFalse();
+  await startTask("notepad");
+  expect(windowOf("__notepad").classList.contains("active")).toBeTrue();
+  expect(s.document.activeElement === editor).toBeTrue();
   const input = (await newTask()).querySelector(".shell-dialog-input");
   input.value = "calc";
   key(s, input, "Enter");
   await settle();
   expect(has(windowOf("__calculator"))).toBeTrue();
+
+  // A Run from the address bar of Control Panel belongs to that window.
+  // The new Run that it starts takes the keys.
+  clickStartAction(s, "controlPanel");
+  await settle();
+  const address = windowOf("__control-panel").querySelector(
+    ".explorer-address input",
+  );
+  address.focus();
+  address.value = "run";
+  address.form.requestSubmit();
+  await settle();
+  const runFromAddress = s.document.querySelector(".run-dialog");
+  expect(has(runFromAddress)).toBeTrue();
+  const runInput = runFromAddress.querySelector(".shell-dialog-input");
+  runInput.value = "run";
+  key(s, runInput, "Enter");
+  await settle();
+  const nextRun = s.document.querySelector(".run-dialog");
+  expect(nextRun === runFromAddress).toBeFalse();
+  expect(has(nextRun)).toBeTrue();
+});
+
+// Like XP, a dialog gives the keys back to its window only when no other
+// window became the active one while it was open.
+test("an owned dialog leaves the keys to the window used last, like XP", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const active = (win) => win.classList.contains("active");
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  fs.open(fs.MY_DOCUMENTS);
+  await settle();
+  const folder = s.document.querySelector(
+    '.xp-window[data-game="__my-documents"]',
+  );
+  expect(folder.contains(s.document.activeElement)).toBeTrue();
+  folder.querySelector('[data-explorer-menu="tools"]').click();
+  await click(folder.querySelector('[data-explorer-command="folder-options"]'));
+  const folderOptions = s.document.querySelector(".folder-options-dialog");
+  notepad
+    .querySelector(".title-bar")
+    .dispatchEvent(new s.window.PointerEvent("pointerdown", { bubbles: true }));
+  await settle();
+  expect(active(notepad)).toBeTrue();
+  await click(folderOptions.querySelector('[data-action="ok"]'));
+  expect(folderOptions.isConnected).toBeFalse();
+  expect(s.document.activeElement === editor).toBeTrue();
+  expect(active(notepad)).toBeTrue();
+  expect(active(folder)).toBeFalse();
 });
 
 // XP gives the keys of a dialog with no owner, such as Run, to the next
