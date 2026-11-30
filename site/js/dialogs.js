@@ -346,8 +346,6 @@
 
   const BASE_Z_INDEX = 9000;
   const dialogStack = [];
-  // The number of dialogs that opened so far.
-  let dialogOpens = 0;
 
   const FOCUSABLE = [
     "button",
@@ -707,7 +705,6 @@
     // to it. A dialog from the Start menu or the taskbar, such as Run, has
     // no owner, like XP.
     const owned = !!previouslyFocused.closest(".xp-window, #desktop-icons");
-    const activationsAtOpen = globalThis.XPShell?.windowActivations();
 
     const overlay = document.createElement("div");
     overlay.className = "xp-dialog-overlay";
@@ -753,25 +750,38 @@
     const raise = () => {
       if (!modal) overlay.style.zIndex = globalThis.nextWindowLayer();
     };
-    el.addEventListener("pointerdown", raise, true);
+    // A press on a dialog makes it the active one, like XP's mouse
+    // activation: its control that had the keys last gets them first. The
+    // control under the pointer, such as OK, then takes them as usual.
+    el.addEventListener(
+      "pointerdown",
+      () => {
+        raise();
+        if (!el.contains(document.activeElement)) takeDialogKeys(dialog);
+      },
+      true,
+    );
     el.addEventListener("focusin", raise);
     if (owner) overlay.dataset.owner = owner;
 
     let resultCallback = null;
 
-    // Like XP, the owner gets the keys back, at the control that had them,
-    // unless a window became the active one while the dialog was open, or
-    // a dialog that opened after this one is still open, such as the
-    // warning of a program that New Task started. Else, and for a dialog
-    // with no owner, the top item gets them: the window or modeless dialog
-    // that was used last, like the next window in XP's z-order. The Start
-    // button, and then the desktop, get them only when there is no such
-    // item.
+    // Like XP, only a dialog that is the active one when it closes moves
+    // the keys. A dialog that closes while a window or another dialog is
+    // active, such as New Task after the command started a window, leaves
+    // them where they are. The active dialog gives them to its owner, at
+    // the control that had them, when the owner can take them: it is still
+    // open, not hidden and not minimized. Else, and for a dialog with no
+    // owner, the top item gets them: the window or modeless dialog that was
+    // used last, like the next window in XP's z-order. The Start button,
+    // and then the desktop, get them only when there is no such item. This
+    // is activate_other_window of Wine's win32u/window.c.
     const giveKeysTo = (element) => {
       if (
         element === document.body ||
         !element.isConnected ||
-        element.closest("[hidden]")
+        element.closest("[hidden]") ||
+        globalThis.XPShell?.isMinimized(element)
       )
         return false;
       element.focus();
@@ -793,21 +803,15 @@
       return !!dialogTop && takeDialogKeys(dialogTop);
     };
     const giveKeysBack = () => {
-      const used =
-        globalThis.XPShell?.windowActivations() !== activationsAtOpen ||
-        dialogStack.some((entry) => entry.order > dialog.order);
-      if (owned && !used && giveKeysTo(previouslyFocused)) return;
+      if (owned && giveKeysTo(previouslyFocused)) return;
       if (giveKeysToTopItem() || giveKeysTo(previouslyFocused)) return;
       document.getElementById("desktop-icons").focus();
     };
 
-    dialogOpens += 1;
     const dialog = {
       el,
       body,
       modal,
-      // The open order, which tells the dialogs that opened after this one.
-      order: dialogOpens,
       lastFocused: null,
       defaultButton: null,
       accessKeys: new Map(),
@@ -816,12 +820,13 @@
       },
       close(result = null) {
         if (!dialogStack.includes(dialog)) return;
+        const active = el.classList.contains("active");
         dialogStack.splice(dialogStack.indexOf(dialog), 1);
         overlay.remove();
         if (!dialogStack.length) {
           document.removeEventListener("keydown", handleGlobalKeydown, true);
         }
-        giveKeysBack();
+        if (active) giveKeysBack();
         if (resultCallback) resultCallback(result);
       },
       cancel: onCancel || (() => dialog.close(null)),

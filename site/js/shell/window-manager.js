@@ -1137,11 +1137,6 @@ const giveKeysInWindow = (win, target) => {
   target.focus({ preventScroll: true });
 };
 
-// The number of window activations so far. A dialog that closes compares
-// it with the number at its open: a change means that the user or a
-// program made a window the active one while the dialog was open.
-let windowActivations = 0;
-
 // The top window that is not minimized: the next window in XP's z-order.
 const topOpenWindow = () => {
   let top = null;
@@ -1153,7 +1148,11 @@ const topOpenWindow = () => {
 
 window.XPShell = {
   ...window.XPShell,
-  windowActivations: () => windowActivations,
+  // True for an element in a minimized window, which cannot take the keys
+  // back from a dialog, like XP.
+  isMinimized: (element) =>
+    !!openWindows.get(element.closest(".xp-window[data-game]")?.dataset.game)
+      ?.minimized,
   // The layer of the top window and a call that gives it the keys, or null.
   topWindow: () => {
     const win = topOpenWindow();
@@ -1167,7 +1166,6 @@ window.XPShell = {
 // the active task button, the title and the sound. It does not move the keys.
 const activateWindow = (win) => {
   const { gameId } = win;
-  windowActivations += 1;
   focusedGameId = gameId;
   soundGameId = null;
   win.needsAttention = false;

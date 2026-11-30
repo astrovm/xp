@@ -345,33 +345,154 @@ test("the window or the question that Run starts takes the keys, like XP", async
   expect(has(nextRun)).toBeTrue();
 });
 
-// Like XP, a dialog gives the keys back to its window only when no other
-// window became the active one while it was open.
-test("an owned dialog leaves the keys to the window used last, like XP", async () => {
-  const s = await login(await loadShell());
-  const fs = s.window.VirtualFS;
-  const active = (win) => win.classList.contains("active");
-  const notepad = await openNotepad(s);
-  const editor = notepad.querySelector("textarea");
-  fs.open(fs.MY_DOCUMENTS);
+// A press, as a mouse gives it: pointerdown, then the click.
+const press = async (s, element) => {
+  element.dispatchEvent(
+    new s.window.PointerEvent("pointerdown", { bubbles: true }),
+  );
+  element.click();
   await settle();
+};
+const openFolderOptions = async (s) => {
   const folder = s.document.querySelector(
     '.xp-window[data-game="__my-documents"]',
   );
-  expect(folder.contains(s.document.activeElement)).toBeTrue();
   folder.querySelector('[data-explorer-menu="tools"]').click();
   await click(folder.querySelector('[data-explorer-command="folder-options"]'));
-  const folderOptions = s.document.querySelector(".folder-options-dialog");
+  return s.document.querySelector(".folder-options-dialog");
+};
+const openMyDocuments = async (s) => {
+  const fs = s.window.VirtualFS;
+  fs.open(fs.MY_DOCUMENTS);
+  await settle();
+  return s.document.querySelector('.xp-window[data-game="__my-documents"]');
+};
+
+// Like XP, a press on a dialog makes it the active one, also when the
+// press is on OK. The active dialog that closes gives the keys to its
+// owner, also after an other window was used.
+test("a pressed owned dialog gives the keys to its owner when it closes, like XP", async () => {
+  const s = await login(await loadShell());
+  const active = (win) => win.classList.contains("active");
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  const folder = await openMyDocuments(s);
+  expect(folder.contains(s.document.activeElement)).toBeTrue();
+  const folderOptions = await openFolderOptions(s);
+  const notepadTitle = notepad.querySelector(".title-bar");
+  notepadTitle.dispatchEvent(
+    new s.window.PointerEvent("pointerdown", { bubbles: true }),
+  );
+  await settle();
+  expect(s.document.activeElement === editor).toBeTrue();
+  expect(active(folderOptions)).toBeFalse();
+  // A press on the title bar activates the dialog.
+  folderOptions
+    .querySelector(".title-bar")
+    .dispatchEvent(new s.window.PointerEvent("pointerdown", { bubbles: true }));
+  await settle();
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  expect(active(folderOptions)).toBeTrue();
+  notepadTitle.dispatchEvent(
+    new s.window.PointerEvent("pointerdown", { bubbles: true }),
+  );
+  await settle();
+  expect(s.document.activeElement === editor).toBeTrue();
+  // A press on OK activates it too, so its owner gets the keys.
+  await press(s, folderOptions.querySelector('[data-action="ok"]'));
+  expect(folderOptions.isConnected).toBeFalse();
+  expect(folder.contains(s.document.activeElement)).toBeTrue();
+  expect(active(folder)).toBeTrue();
+  expect(active(notepad)).toBeFalse();
+});
+
+// Like XP, an owned dialog gives the keys to its owner, also when a
+// dialog with no owner, such as Run, opened after it and is still open.
+test("an owned dialog gives the keys to its owner although Run or Properties opened after it, like XP", async () => {
+  const s = await login(await loadShell());
+  const folder = await openMyDocuments(s);
+  const cases = [
+    [openRun, "ok"],
+    [openRun, "cancel"],
+    [openProperties, "ok"],
+    [openProperties, "cancel"],
+  ];
+  for (const [open, action] of cases) {
+    folder
+      .querySelector(".title-bar")
+      .dispatchEvent(
+        new s.window.PointerEvent("pointerdown", { bubbles: true }),
+      );
+    await settle();
+    const folderOptions = await openFolderOptions(s);
+    const later = await open(s);
+    expect(later.contains(s.document.activeElement)).toBeTrue();
+    await press(s, folderOptions.querySelector(`[data-action="${action}"]`));
+    expect(folderOptions.isConnected).toBeFalse();
+    expect(folder.contains(s.document.activeElement)).toBeTrue();
+    expect(folder.classList.contains("active")).toBeTrue();
+    expect(later.isConnected).toBeTrue();
+    expect(later.classList.contains("active")).toBeFalse();
+  }
+});
+
+// Like XP, a dialog that closes while it is not the active one leaves the
+// keys where they are: here on the desktop, and then in Notepad. A program
+// closes such a dialog, like a copy that ends.
+test("a dialog that closes while it is not active leaves the keys where they are, like XP", async () => {
+  const s = await login(await loadShell());
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  const folder = await openMyDocuments(s);
+  const icons = s.document.getElementById("desktop-icons");
+  const open = () =>
+    s.window.XPDialogs.createDialog({ title: "Copying", modal: false });
+  let dialog = open();
+  await settle();
+  expect(dialog.el.classList.contains("active")).toBeTrue();
+  icons.focus();
+  await settle();
+  dialog.close();
+  await settle();
+  expect(s.document.activeElement === icons).toBeTrue();
+  expect(folder.classList.contains("active")).toBeFalse();
+  await press(s, folder.querySelector(".title-bar"));
+  dialog = open();
+  await settle();
   notepad
     .querySelector(".title-bar")
     .dispatchEvent(new s.window.PointerEvent("pointerdown", { bubbles: true }));
   await settle();
-  expect(active(notepad)).toBeTrue();
-  await click(folderOptions.querySelector('[data-action="ok"]'));
-  expect(folderOptions.isConnected).toBeFalse();
+  dialog.close();
+  await settle();
   expect(s.document.activeElement === editor).toBeTrue();
-  expect(active(notepad)).toBeTrue();
-  expect(active(folder)).toBeFalse();
+  expect(notepad.classList.contains("active")).toBeTrue();
+});
+
+// Like XP, a minimized owner cannot take the keys back. The next window in
+// z-order gets them, or else the desktop.
+test("a dialog whose owner is minimized gives the keys to the next window, like XP", async () => {
+  let s = await login(await loadShell());
+  const minimizeAndClose = async (folder) => {
+    const folderOptions = await openFolderOptions(s);
+    folder.querySelector(".minimize-btn").click();
+    await settle();
+    await press(s, folderOptions.querySelector(".title-bar"));
+    expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+    await press(s, folderOptions.querySelector('[data-action="ok"]'));
+    expect(folderOptions.isConnected).toBeFalse();
+    expect(folder.contains(s.document.activeElement)).toBeFalse();
+    expect(folder.classList.contains("active")).toBeFalse();
+  };
+  const folder = await openMyDocuments(s);
+  await minimizeAndClose(folder);
+  expect(s.document.activeElement.id).toBe("desktop-icons");
+  s = await login(await loadShell());
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  await minimizeAndClose(await openMyDocuments(s));
+  expect(s.document.activeElement === editor).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeTrue();
 });
 
 // XP gives the keys of a dialog with no owner, such as Run, to the next
@@ -586,7 +707,10 @@ test("the window layers stay below the topmost windows", async () => {
   const notepad = await openNotepad(s);
   const run = await openRun(s);
   const box = run.querySelector(".shell-dialog-input");
-  for (let index = 0; index < 7000; index += 1)
+  // The shell's own layer calls bring the layers close to the limit. Then
+  // 300 presses, each with the real activation, cross it.
+  while (s.window.nextWindowLayer() < 6700);
+  for (let index = 0; index < 300; index += 1)
     run.dispatchEvent(
       new s.window.PointerEvent("pointerdown", { bubbles: true }),
     );
@@ -601,9 +725,7 @@ test("the window layers stay below the topmost windows", async () => {
   box.focus();
   expect(layer(overlayOf(run))).toBeGreaterThan(layer(notepad));
   expect(layer(overlayOf(run))).toBeLessThan(6800);
-  // Each of the 7000 presses runs the real activation, so the test needs
-  // more than the default time.
-}, 60000);
+});
 
 // Like XP, a dialog that hides with its minimized window is not the next
 // item in z-order.

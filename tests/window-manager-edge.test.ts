@@ -269,7 +269,10 @@ test("a resolution revert keeps the stacking order of windows and dialogs", asyn
   change("auto");
   await settle();
   expect(order()).toEqual(["display", "notepad", "run"]);
-  expect(notepad.classList.contains("active")).toBeTrue();
+  // The press made Run the active one, like XP, and the revert keeps it.
+  expect(runDialog.contains(s.document.activeElement)).toBeTrue();
+  expect(runDialog.classList.contains("active")).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeFalse();
   // The next window that comes to the top goes above all.
   press(displayWin);
   await settle();
