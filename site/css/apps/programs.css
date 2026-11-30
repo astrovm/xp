@@ -434,6 +434,8 @@
   bottom: 12px;
   width: 94px;
   height: 23px;
+  padding: 0;
+  white-space: nowrap;
 }
 
 .taskbar-properties-buttons {

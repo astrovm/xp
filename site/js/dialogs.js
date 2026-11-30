@@ -380,6 +380,12 @@
     takeDialogKeys(dialog);
     return true;
   };
+  // A dialog whose control loses the keys keeps them, like XP. For example,
+  // Apply disables itself after a click, and the keys stay in its dialog.
+  const takeKeysIn = (control) => {
+    const dialog = dialogStack.find((entry) => entry.el.contains(control));
+    return !!dialog && takeDialogKeys(dialog);
+  };
 
   // True while a modal dialog is open: an XP dialog that keeps the keys,
   // or the Log Off or Turn Off Computer dialog. A modeless dialog, such as
@@ -2595,6 +2601,7 @@
     isPictureFolder,
     createDialog,
     takeKeys,
+    takeKeysIn,
     showBalloon,
     guardFileName,
     renameBoxName,

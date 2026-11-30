@@ -184,6 +184,8 @@ test("Tools → Folder Options → View turns the setting off and on, like XP", 
   box.click();
   expect(apply.disabled).toBeFalse();
   expect(h.label(h.note.id)).toBe("note");
+  // A click on a button gives it the keys in Chrome.
+  apply.focus();
   apply.click();
   await settle();
   expect(apply.disabled).toBeTrue();
@@ -191,6 +193,21 @@ test("Tools → Folder Options → View turns the setting off and on, like XP", 
   expect(h.label(h.game.id)).toBe("Bike");
   expect(h.desktopLabel(h.desktopNote.id)).toBe("todo.txt");
   expect(s.window.localStorage.getItem("hideKnownExtensions")).toBe("false");
+
+  // Chrome blurs the Apply button that disables itself, with no new owner
+  // for the keys. Happy DOM blurs no disabled button, so the test does it.
+  // The dialog keeps the keys, on its default button, and stays active.
+  apply.disabled = false;
+  apply.blur();
+  apply.disabled = true;
+  apply.dispatchEvent(
+    new s.window.FocusEvent("focusout", { bubbles: true, relatedTarget: null }),
+  );
+  await settle();
+  expect(
+    s.document.activeElement === dialog.querySelector('[data-action="ok"]'),
+  ).toBeTrue();
+  expect(dialog.classList.contains("active")).toBeTrue();
 
   // Opening it again brings the same dialog to the top.
   h.win.querySelector('[data-explorer-menu="tools"]').click();

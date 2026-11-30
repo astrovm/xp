@@ -1984,13 +1984,18 @@ new MutationObserver(() => {
 // Chrome also puts the keys on the page when it hides the control that has
 // them, by an attribute, a style or a class. The control then loses the keys
 // with no new owner. If nothing takes them after that, the active window
-// gets them.
+// gets them. A control of a dialog gives them back to its dialog.
 document.addEventListener(
   "focusout",
   (event) => {
     if (event.relatedTarget) return;
+    const control = event.target;
     setTimeout(() => {
-      if (document.activeElement === document.body && document.hasFocus())
+      if (
+        document.activeElement === document.body &&
+        document.hasFocus() &&
+        !XPDialogs.takeKeysIn(control)
+      )
         giveKeysToActiveWindow();
     });
   },
