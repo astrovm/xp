@@ -497,7 +497,7 @@ document.addEventListener("keydown", async (e) => {
         ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)
       ) {
         e.preventDefault();
-        const target = findDesktopIconInDirection(
+        const target = findItemInDirection(
           desktopIcon,
           desktopIcons,
           e.key,
@@ -531,6 +531,28 @@ document.addEventListener("keydown", async (e) => {
         explorerItems.forEach((item) => item.classList.remove("selected"));
         typeaheadTarget.classList.add("selected");
         typeaheadTarget.focus();
+        renderExplorerSelection(explorerWin);
+        return;
+      }
+      // The arrow keys, Home and End move the selection, like XP. Shift
+      // adds the item, and Ctrl moves only the focus. Filmstrip's Left and
+      // Right step through its pictures first.
+      const target =
+        !e.defaultPrevented &&
+        !e.altKey &&
+        explorerKeyTarget(
+          explorerItems,
+          explorerItem,
+          e.key,
+          explorerSurface.dataset.view,
+        );
+      if (target) {
+        e.preventDefault();
+        if (!e.ctrlKey && !e.metaKey && !e.shiftKey)
+          explorerItems.forEach((item) => item.classList.remove("selected"));
+        if (!e.ctrlKey && !e.metaKey) target.classList.add("selected");
+        target.focus();
+        target.scrollIntoView?.({ block: "nearest" });
         renderExplorerSelection(explorerWin);
         return;
       }

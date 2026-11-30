@@ -569,9 +569,15 @@ test("Filmstrip shows the first picture, and Previous and Next wrap like XP", as
     ["ArrowLeft", { altKey: true }],
     ["ArrowLeft", { ctrlKey: true }],
     ["k", {}],
-    ["Home", {}],
   ])
     f.key(key, options);
+  expect(f.selected()).toEqual([c.id]);
+  // Like XP's list view in the strip, Home goes to the first picture.
+  f.key("Home");
+  await flushShell();
+  expect(f.selected()).toEqual([a.id]);
+  expect(f.preview()).toBe(art("a"));
+  f.key("ArrowLeft");
   expect(f.selected()).toEqual([c.id]);
   // A click picks the picture.
   h.item(f.win, b.id).click();
@@ -1158,4 +1164,94 @@ test("a render that leaves the folder drops an open rename without renaming", as
   await flushShell();
   expect(fs.getNode(file.id).name).toBe("keep.txt");
   expect(win.querySelector(".explorer-rename")).toBeNull();
+});
+
+// Issue #276. Like XP's list view, the arrow keys move the selection in
+// every Explorer view. The icon views go by place, List and Details go by
+// order up and down, and Details does not move with Left and Right. Home
+// and End go to the first and last item. Shift adds an item, and Ctrl
+// moves only the focus.
+test("the arrow keys move the selection in every Explorer view, like XP", async () => {
+  const h = await openShell();
+  const { fs, s } = h;
+  const folder = fs.createFolder(fs.MY_DOCUMENTS, "Keys");
+  for (const name of ["a.txt", "b.txt", "c.txt", "d.txt"])
+    fs.createFile(folder.id, name);
+  await h.open(folder.id);
+  const win = h.explorer();
+  const names = (selector) =>
+    [...win.querySelectorAll(selector)].map((item) => item.title);
+  const selected = () => names(".explorer-item.selected");
+  const focused = () => s.document.activeElement.title;
+  const key = async (name, options = {}) => {
+    s.document.activeElement.dispatchEvent(
+      new s.window.KeyboardEvent("keydown", {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      }),
+    );
+    await flushShell();
+  };
+  // Happy DOM has no layout: the items stand in a grid of two columns.
+  const place = () =>
+    [...win.querySelectorAll(".explorer-item")].forEach((item, index) => {
+      const left = (index % 2) * 100;
+      const top = Math.floor(index / 2) * 50;
+      item.getBoundingClientRect = () => ({
+        left,
+        top,
+        width: 90,
+        height: 40,
+        right: left + 90,
+        bottom: top + 40,
+      });
+    });
+  for (const view of ["tiles", "icons", "thumbnails"]) {
+    await h.viewMenu(win, view);
+    place();
+    // The list has the focus and no item: the first arrow goes to the
+    // first item.
+    h.items(win).focus();
+    await key("ArrowDown");
+    expect([focused(), selected()]).toEqual(["a.txt", ["a.txt"]]);
+    await key("ArrowRight");
+    expect(selected()).toEqual(["b.txt"]);
+    await key("ArrowDown");
+    expect(selected()).toEqual(["d.txt"]);
+    await key("ArrowLeft");
+    expect(selected()).toEqual(["c.txt"]);
+    await key("ArrowUp");
+    expect(selected()).toEqual(["a.txt"]);
+    // Nothing is to the left of the first item.
+    await key("ArrowLeft");
+    expect([focused(), selected()]).toEqual(["a.txt", ["a.txt"]]);
+    await key("ArrowRight", { shiftKey: true });
+    expect(selected()).toEqual(["a.txt", "b.txt"]);
+    await key("ArrowDown", { ctrlKey: true });
+    expect([focused(), selected()]).toEqual(["d.txt", ["a.txt", "b.txt"]]);
+    await key("Home");
+    expect(selected()).toEqual(["a.txt"]);
+    await key("End");
+    expect(selected()).toEqual(["d.txt"]);
+  }
+  for (const view of ["list", "details"]) {
+    await h.viewMenu(win, view);
+    place();
+    h.item(win, fs.resolvePath(`${fs.getPath(folder.id)}\\b.txt`)).focus();
+    await key("ArrowDown");
+    expect(selected()).toEqual(["c.txt"]);
+    await key("ArrowDown");
+    await key("ArrowDown");
+    // Down at the last item stays there.
+    expect(selected()).toEqual(["d.txt"]);
+    await key("ArrowUp");
+    expect(selected()).toEqual(["c.txt"]);
+    // From d.txt, in the right column: List goes to the column on the
+    // left, and Details only scrolls.
+    await key("ArrowDown");
+    await key("ArrowLeft");
+    expect(selected()).toEqual([view === "list" ? "c.txt" : "d.txt"]);
+  }
 });

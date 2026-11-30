@@ -64,7 +64,10 @@ const selectDesktopIcon = (desktopId, additive = false) => {
   });
 };
 
-const findDesktopIconInDirection = (currentIcon, icons, key) => {
+// The nearest item in the arrow's direction, by place on the screen, like
+// XP's list view in its icon views: the desktop and Explorer's Icons,
+// Tiles, Thumbnails and Filmstrip.
+const findItemInDirection = (currentIcon, icons, key) => {
   const currentRect = currentIcon.getBoundingClientRect();
   const currentX = currentRect.left + currentRect.width / 2;
   const currentY = currentRect.top + currentRect.height / 2;

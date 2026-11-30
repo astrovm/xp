@@ -1307,6 +1307,25 @@ const selectedExplorerNodes = (win) =>
     .map((item) => item.dataset.nodeId)
     .filter((id) => !!fs.getNode(id));
 
+// The item that an arrow key, Home or End moves to in an Explorer view,
+// like XP's list view: Home and End go to the first and last item. Up and
+// Down go by order in List and Details, and Left and Right go to the next
+// column in List. Details scrolls with Left and Right. The icon views go
+// by place. With no focused item, the first arrow goes to the first item.
+const explorerKeyTarget = (items, current, key, view) => {
+  if (!items.length) return null;
+  if (key === "Home") return items[0];
+  if (key === "End") return items.at(-1);
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key))
+    return null;
+  if (!current) return items[0];
+  const vertical = key === "ArrowUp" || key === "ArrowDown";
+  if (vertical && (view === "list" || view === "details"))
+    return items[items.indexOf(current) + (key === "ArrowDown" ? 1 : -1)];
+  if (view === "details") return null;
+  return findItemInDirection(current, items, key);
+};
+
 // Gives the focus back to the list, like XP after a menu closes: to
 // `previous` if it is still an item of the list, else to the first selected
 // item, else to the list.
