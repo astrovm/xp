@@ -2351,14 +2351,13 @@ window.addEventListener("message", (event) => {
 // window such as My Computer or the Recycle Bin. Like an XP shortcut, it
 // reports the window that it opens: START /WAIT waits for it, and /MAX
 // maximizes it.
+// A ".game" file with no target or an unknown one opens nothing.
 fs.registerFileType(".game", (file, { opened } = {}) =>
-  !file.app
-    ? undefined
-    : gamesList[file.app]
-      ? openGameWindow(file.app, opened)
-      : Object.hasOwn(systemShortcuts, file.app)
-        ? openSystemWindow(file.app, { opened })
-        : undefined,
+  gamesList[file.app]
+    ? openGameWindow(file.app, opened)
+    : Object.hasOwn(systemShortcuts, file.app)
+      ? openSystemWindow(file.app, { opened })
+      : undefined,
 );
 
 const restoreDefaultDesktop = async () => {

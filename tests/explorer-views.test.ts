@@ -1281,6 +1281,10 @@ test("the arrow keys move the selection in every Explorer view, like XP", async 
   // The Ctrl-click made c the mark, also when it cleared c.
   await click("d", { shiftKey: true });
   expect(selected()).toEqual(["c", "d"]);
+  // Ctrl+Shift-click adds the range by order from the mark, c, and keeps
+  // the rest of the selection.
+  await click("a", { ctrlKey: true, shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c", "d"]);
 
   await h.viewMenu(win, "list");
   // a c
