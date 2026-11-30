@@ -89,14 +89,14 @@ const findItemInDirection = (currentIcon, icons, key) => {
 };
 
 // XP's list view keeps a selection mark: the item last selected without
-// Shift, by a click, a Ctrl+click, an arrow key, Home or End. Shift then
-// selects the range from the mark to the item and drops the rest of the
-// selection. Ctrl+Shift with a key does the same, and Ctrl alone moves only
-// the focus. In List and Details the range goes by order. In the icon
-// views it is the items whose top-left corner is inside the rectangle
-// around the mark and the item. Wine comctl32 listview.c:
-// LISTVIEW_SetSelection and LISTVIEW_LButtonDown set nSelectionMark,
-// LISTVIEW_KeySelection tests Shift before Ctrl, and
+// Shift, by a click, a Ctrl+click, an arrow key, Home, End, Space or a
+// typed letter. Shift then selects the range from the mark to the item
+// and drops the rest of the selection. Ctrl+Shift with a key does the
+// same, and Ctrl alone moves only the focus. In List and Details the range
+// goes by order. In the icon views it is the items whose top-left corner
+// is inside the rectangle around the mark and the item. Wine comctl32
+// listview.c: LISTVIEW_SetSelection and LISTVIEW_LButtonDown set
+// nSelectionMark, LISTVIEW_KeySelection tests Shift before Ctrl, and
 // LISTVIEW_SetGroupSelection selects the range. The mark is kept on the
 // list element by item id, so it outlives a redraw of the items.
 const selectionMarkId = (item) => item.dataset.nodeId ?? item.dataset.desktopId;
@@ -106,8 +106,37 @@ const selectOnlyListItem = (surface, items, item) => {
   surface.dataset.selectionMark = selectionMarkId(item);
 };
 
+// Whether the list has a mark among its items.
+const hasSelectionMark = (surface, items) =>
+  items.some(
+    (entry) => selectionMarkId(entry) === surface.dataset.selectionMark,
+  );
+
+// An item that gets the focus becomes the mark when the list has none, so
+// a range starts at the focused item. This covers each way that the
+// shell selects and focuses an item by itself: `explorer /select`,
+// Filmstrip's Previous and Next, a new item and a rename. Wine
+// set_main_item sets nSelectionMark when an item gets LVIS_FOCUSED and
+// the list has no mark, and Wine's test_callback_mask checks this on
+// Windows. A selection with no focus, such as Ctrl+A, keeps the mark.
+const markFocusedListItem = (surface, items, item) => {
+  if (!hasSelectionMark(surface, items))
+    surface.dataset.selectionMark = selectionMarkId(item);
+};
+
+const wireListFocusMark = (surface, selector) =>
+  surface.addEventListener("focusin", (event) => {
+    const item = event.target.closest(selector);
+    if (item)
+      markFocusedListItem(
+        surface,
+        [...surface.querySelectorAll(selector)],
+        item,
+      );
+  });
+
 // The items from the mark to `item`, both included. With no mark, `item`
-// becomes the mark, like Wine for List and Details.
+// becomes the mark, like Wine's LISTVIEW_SetGroupSelection.
 const selectionRange = (surface, items, item, byOrder) => {
   const mark =
     items.find(
@@ -138,8 +167,11 @@ const selectionRange = (surface, items, item, byOrder) => {
   });
 };
 
-// An arrow key, Home or End that moved to `item`, with its modifiers.
-// The caller moves the focus.
+// An arrow key, Home, End or Space that moved to `item`, or Space on the
+// focused `item`, with its modifiers. The caller moves the focus. Ctrl
+// with an arrow key moves only the focus. Ctrl+Space toggles the item,
+// and an item that it selects becomes the mark. Wine:
+// LISTVIEW_KeySelection.
 const selectListItemByKey = (surface, items, item, event, byOrder) => {
   if (event.shiftKey) {
     const range = selectionRange(surface, items, item, byOrder);
@@ -148,11 +180,15 @@ const selectListItemByKey = (surface, items, item, event, byOrder) => {
     );
   } else if (!event.ctrlKey && !event.metaKey)
     selectOnlyListItem(surface, items, item);
+  else if (event.key === " " && item.classList.toggle("selected"))
+    surface.dataset.selectionMark = selectionMarkId(item);
 };
 
 // A click on `item`, with its modifiers. Ctrl toggles the item and makes
-// it the mark. Ctrl+Shift adds the range by order to the selection, like
-// Wine's LISTVIEW_AddGroupSelection.
+// it the mark. Ctrl+Shift adds the range by order to the selection and
+// keeps the mark: Wine's LISTVIEW_LButtonDown since commit aad0b865
+// ("Fix lbutton item selection with Shift+Ctrl"), which says that visual
+// testing on Windows shows no move of the mark.
 const selectListItemByClick = (surface, items, item, event, byOrder) => {
   const ctrl = event.ctrlKey || event.metaKey;
   if (ctrl && event.shiftKey)
@@ -516,6 +552,7 @@ const wireDesktopIconDrag = (icon) => {
 const wireDesktopSelectionRectangle = () => {
   const container = document.getElementById("desktop-icons");
   const rectangle = document.getElementById("desktop-selection");
+  wireListFocusMark(container, ".desktop-icon");
 
   container.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || event.target !== container) return;

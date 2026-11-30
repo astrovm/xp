@@ -99,27 +99,47 @@ const WINDOW_PLACEMENTS_KEY = "windowPlacements";
 const DESKTOP_SYSTEM_ICONS_KEY = "desktopSystemIcons";
 const DESKTOP_SYSTEM_NAMES_KEY = "desktopSystemNames";
 const GAME_PLAYBACK_SETTINGS_KEY = "gamePlaybackSettings";
-const USER_STORAGE_KEYS = Object.freeze([
+// The keys that Reset deletes: every user setting, and the state of the
+// desktop, the windows and the built-in programs. It is a function because
+// later scripts define some of the names. tests/reset-storage.test.ts
+// checks that each key that site/ writes is here or is kept on purpose.
+const userStorageKeys = () => [
   DISPLAY_SETTINGS_KEY,
   START_MENU_STYLE_KEY,
-  "clockOffsetMs",
+  START_MENU_OPTIONS_KEY,
+  FULL_STARTUP_KEY,
+  STARTUP_SOUND_KEY,
+  CLOCK_OFFSET_KEY,
+  TIME_ZONE_KEY,
+  TIME_SYNC_KEY,
   "taskbarShowClock",
-  "taskbarSettings",
+  TASKBAR_SETTINGS_KEY,
   "desktopIconPositions",
   "desktopLayoutSettings",
   DESKTOP_SYSTEM_ICONS_KEY,
   DESKTOP_SYSTEM_NAMES_KEY,
+  EXPLORER_VIEWS_KEY,
   "favorites",
   "gameStats",
   GAME_PLAYBACK_SETTINGS_KEY,
   WINDOW_PLACEMENTS_KEY,
   "gameVolumes",
   "isMuted",
-  "minesweeperSettings",
-  "runHistory",
+  MIXER_KEY,
   "volume",
+  "runHistory",
   XPDialogs.HIDE_EXTENSIONS_KEY,
-]);
+  // The built-in programs keep these in their own modules.
+  "calculatorSettings",
+  "freecellSettings",
+  "freecellStatistics",
+  "heartsSettings",
+  "minesweeperSettings",
+  "solitaireSettings",
+  "spiderSavedGame",
+  "spiderSettings",
+  "taskManager",
+];
 const DISPLAY_WALLPAPERS = {
   none: "none",
   bliss: 'url("/assets/xp/bliss.jpg")',

@@ -342,3 +342,29 @@ test("Reset deletes the setting, and names hide again like a new XP", async () =
   await settle();
   expect(h.desktopLabel(todo.id)).toBe("todo");
 });
+
+// The title and the name box of Properties show the shown name. ReactOS
+// item_prop.cpp asks for the title with SHGDN_INFOLDER; Windows shows the
+// name box without a hidden extension too. Not checked in the XP VM.
+test("Properties names the file without a hidden extension, in the title and the name box", async () => {
+  for (const [initialStorage, shown] of [
+    [{}, "report"],
+    [SHOW_EXTENSIONS, "report.txt"],
+  ]) {
+    const s = await login(await loadShell({ initialStorage }));
+    const fs = s.window.VirtualFS;
+    const file = fs.createFile(fs.MY_DOCUMENTS, "report.txt", {
+      content: "",
+    });
+    const closed = s.window.XPDialogs.properties(file.id);
+    await flushShell();
+    const dialog = [...s.document.querySelectorAll(".xp-dialog")].at(-1);
+    expect(dialog.querySelector(".title-text").textContent).toBe(
+      `${shown} Properties`,
+    );
+    expect(dialog.querySelector(".dlg-props-name").textContent).toBe(shown);
+    expect(dialog.textContent).toContain("Text Document");
+    dialog.querySelector('[data-action="ok"]').click();
+    await closed;
+  }
+});

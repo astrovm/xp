@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import {
   cleanupShells,
   flushShell,
+  clickStartAction,
   loadShell,
   login,
   SHOW_EXTENSIONS,
@@ -524,6 +525,59 @@ test("the Views menu offers Filmstrip only in picture folders", async () => {
   expect(other.items(other.explorer()).dataset.view).toBe("tiles");
   await other.open(other.fs.MY_PICTURES);
   expect(other.items(other.explorer()).dataset.view).toBe("filmstrip");
+});
+
+// Wine's set_main_item: an item that gets the focus becomes the mark when
+// the list has none, so Shift starts the range there. Another folder
+// starts with no mark, like Wine's LISTVIEW_DeleteAllItems.
+test("with no mark, Shift starts the range at the focused item, like XP", async () => {
+  const h = await openShell();
+  const { fs, s } = h;
+  const folder = fs.createFolder(fs.MY_DOCUMENTS, "Marks");
+  const [, b] = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) =>
+    fs.createFile(folder.id, name),
+  );
+  // Details goes by order, so the test needs no layout.
+  await h.open(folder.id);
+  await h.viewMenu(h.explorer(), "details");
+  h.explorer().querySelector(".close-btn").click();
+  await flushShell();
+  clickStartAction(s, "run");
+  const run = s.document.querySelector(".run-dialog");
+  run.querySelector(".shell-dialog-input").value =
+    `explorer /select,${fs.getPath(b.id)}`;
+  run.querySelector('[data-action="run"]').click();
+  await flushShell();
+  const win = h.explorer();
+  const selected = () =>
+    [...win.querySelectorAll(".explorer-item.selected")].map(
+      (item) => item.querySelector(".explorer-item-label b").textContent,
+    );
+  const shiftKey = async (key) => {
+    s.document.activeElement.dispatchEvent(
+      new s.window.KeyboardEvent("keydown", {
+        key,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushShell();
+  };
+  expect(selected()).toEqual(["b"]);
+  // Here the focus is not on b after the Run box closes, so the test
+  // puts it back. The mark is already b.
+  h.item(win, b.id).focus();
+  await shiftKey("ArrowDown");
+  expect(selected()).toEqual(["b", "c"]);
+  // In another folder and back, the focused item is the new mark.
+  win.querySelector('[data-explorer-action="up"]').click();
+  await flushShell();
+  win.querySelector('[data-explorer-action="back"]').click();
+  await flushShell();
+  h.item(win, b.id).focus();
+  await shiftKey("ArrowUp");
+  expect(selected()).toEqual(["a", "b"]);
 });
 
 test("Filmstrip shows the first picture, and Previous and Next wrap like XP", async () => {
@@ -1284,6 +1338,34 @@ test("the arrow keys move the selection in every Explorer view, like XP", async 
   // Ctrl+Shift-click adds the range by order from the mark, c, and keeps
   // the rest of the selection.
   await click("a", { ctrlKey: true, shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c", "d"]);
+  // It keeps the mark too: Wine's LISTVIEW_LButtonDown since commit
+  // aad0b865. So Shift+click on d selects the rectangle from c.
+  await click("d", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  // Space acts on the focused item, like Wine's LISTVIEW_KeySelection.
+  // Ctrl+Space that clears d keeps the mark, c.
+  const itemOf = (name) =>
+    [...win.querySelectorAll(".explorer-item")].find(
+      (item) => label(item) === name,
+    );
+  itemOf("d").focus();
+  await key(" ", { ctrlKey: true });
+  expect(selected()).toEqual(["c"]);
+  await key(" ", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  // Ctrl+Space that selects b makes b the mark.
+  itemOf("b").focus();
+  await key(" ", { ctrlKey: true });
+  expect(selected()).toEqual(["b", "c", "d"]);
+  itemOf("d").focus();
+  await key(" ", { shiftKey: true });
+  expect(selected()).toEqual(["b", "d"]);
+  // Space selects only the focused item and makes it the mark.
+  itemOf("a").focus();
+  await key(" ");
+  expect(selected()).toEqual(["a"]);
+  await click("d", { shiftKey: true });
   expect(selected()).toEqual(["a", "b", "c", "d"]);
 
   await h.viewMenu(win, "list");

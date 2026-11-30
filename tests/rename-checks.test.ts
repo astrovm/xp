@@ -1,5 +1,5 @@
 // @ts-nocheck -- XP's checks for a new name: bad characters, names in use and Save As.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   cleanupShells,
   clickStartAction,
@@ -511,6 +511,33 @@ test("with extensions hidden, rename boxes check the whole new name, like XP", a
     await rename("memo.doc");
     expect(dialogs(s)).toEqual([]);
     expect(fs.getNode(node.id).name).toBe("memo.doc.txt");
+    fs.rename(node.id, name);
+    await settle();
+    // The shown name with no change keeps the file as it is, with no
+    // message.
+    const renames = spyOn(fs, "rename");
+    await rename(shown);
+    expect(dialogs(s)).toEqual([]);
+    expect(renames).not.toHaveBeenCalled();
+    renames.mockRestore();
+    expect(fs.getNode(node.id).name).toBe(name);
+    // A change of case only renames, and the extension stays.
+    await rename(shown.toUpperCase());
+    expect(dialogs(s)).toEqual([]);
+    expect(fs.getNode(node.id).name).toBe(`${shown.toUpperCase()}.txt`);
+    // A bad character that gets past the box has XP's text, and the file
+    // keeps its name.
+    await rename("a?b");
+    expect(dialogs(s)).toEqual([
+      {
+        title: "Error Renaming File or Folder",
+        text: 'A file name cannot contain any of the following characters:\n\t\\ / : * ? " < > |',
+      },
+    ]);
+    await answer(s);
+    key(s, box(), "Escape");
+    await settle();
+    expect(fs.getNode(node.id).name).toBe(`${shown.toUpperCase()}.txt`);
     fs.rename(node.id, name);
     await settle();
   }

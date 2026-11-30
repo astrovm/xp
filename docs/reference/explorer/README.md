@@ -44,8 +44,9 @@ position and size. It builds on the shared window and dialog pass.
 - Clicking empty space clears the selection.
 - Like a new XP, names hide the extensions of known file types, such as
   ".txt" and ".jpg", in every view and its tooltips, on the desktop, in the
-  Start menu's folder menus, in the Open and Save As lists, in the title of
-  Properties, and in Notepad's and Paint's title bars. A rename box shows
+  Start menu's folder menus, in the Open and Save As lists, in the title and
+  name box of Properties, in Notepad's and Paint's title bars, and in
+  Paint's "Save changes to" question. A rename box shows
   the name without the hidden extension, and the new name keeps it. The
   rename checks, such as a device name or a name in use, go on that whole
   new name. **Tools** → **Folder Options** → **View** turns this off, and
@@ -56,6 +57,10 @@ position and size. It builds on the shared window and dialog pass.
   the rectangle around the two items in the icon views and on the desktop
   (Wine comctl32 `listview.c`, `LISTVIEW_SetGroupSelection`). Ctrl moves
   only the focus, and Ctrl with a click selects or clears one item.
+  Ctrl+Shift with a click adds the range and keeps the mark. Space selects
+  the focused item, Shift+Space the range to it, and Ctrl+Space selects or
+  clears it. In a list with no mark, such as a folder that just opened, the
+  item that gets the focus becomes the mark (Wine `set_main_item`).
 - A right-click on the empty part of the list, or Shift+F10 with nothing
   selected, opens the folder's menu: View, Refresh, Paste, Paste Shortcut,
   New and Properties, with XP's separators.

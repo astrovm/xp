@@ -261,6 +261,11 @@ describe("desktop", () => {
       icons[index].dispatchEvent(
         new s.window.MouseEvent("click", { shiftKey: true }),
       );
+    // With no mark, the icon that gets the focus becomes the mark, like
+    // Wine's set_main_item.
+    icons[2].focus();
+    press("ArrowUp", { shiftKey: true });
+    expect(selected()).toEqual([1, 2]);
     icons[0].click();
     icons[0].focus();
     press("ArrowDown", { shiftKey: true });
@@ -311,6 +316,27 @@ describe("desktop", () => {
             Math.floor(index / 3) <= Math.floor(last / 3),
         ),
     );
+    // A Ctrl+Shift-click adds the range by order and keeps the mark, like
+    // Wine's LISTVIEW_LButtonDown since commit aad0b865.
+    icons[0].click();
+    icons[4].dispatchEvent(
+      new s.window.MouseEvent("click", { ctrlKey: true, shiftKey: true }),
+    );
+    expect(selected()).toEqual([0, 1, 2, 3, 4]);
+    shiftClick(3);
+    expect(selected()).toEqual([0, 3]);
+    // Ctrl+Space that clears icon 3 keeps the mark, icon 0.
+    icons[3].focus();
+    press(" ", { ctrlKey: true });
+    expect(selected()).toEqual([0]);
+    press(" ", { shiftKey: true });
+    expect(selected()).toEqual([0, 3]);
+    // Space selects only the focused icon and makes it the mark.
+    icons[1].focus();
+    press(" ");
+    expect(selected()).toEqual([1]);
+    shiftClick(4);
+    expect(selected()).toEqual([1, 4]);
   });
 
   test("restores icon positions without saving them when a drag is cancelled", async () => {

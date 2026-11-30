@@ -503,3 +503,21 @@ test("Paint does not open a picture that moved while it asked to save, like XP",
   expect(await opening).toBeFalse();
   expect(h.titles.at(-1)).toBe("untitled - Paint");
 });
+
+// XP's Paint is an MFC program: CDocument::SaveModified names the file with
+// AfxGetFileTitle, which calls GetFileTitle. So the question hides a known
+// extension, like the title bar.
+test("Paint's save question names the picture as its title bar does, like XP", async () => {
+  const h = await setup();
+  await h.mounted.openFile({ id: "art", name: "art.png", content: "data" });
+  await flushShell();
+  expect(h.titles.at(-1)).toBe("art - Paint");
+  await h.command("clear-image");
+  await h.command("new");
+  const question = [...h.s.document.querySelectorAll(".xp-dialog")].at(-1);
+  expect(question.querySelector(".dlg-text").textContent).toBe(
+    "Save changes to art?",
+  );
+  await h.answer("cancel");
+  expect(h.titles.at(-1)).toBe("art - Paint");
+});

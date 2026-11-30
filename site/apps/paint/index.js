@@ -496,7 +496,10 @@ const mountPaint = (shell, instance) => {
     if (!dirty) return true;
     const answer = await shell.dialogs.message({
       title: "Paint",
-      text: `Save changes to ${fileName}?`,
+      // XP's Paint is an MFC program: CDocument::SaveModified names the
+      // file with AfxGetFileTitle, which calls GetFileTitle, so the name
+      // follows the hide-extensions setting, like the title bar.
+      text: `Save changes to ${globalThis.XPDialogs.displayFileName(fileName)}?`,
       icon: "warning",
       buttons: shell.dialogs.BUTTON_SETS.yesNoCancel,
       defaultButton: "yes",

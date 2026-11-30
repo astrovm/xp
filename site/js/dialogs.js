@@ -1384,9 +1384,12 @@
         return;
       }
 
-      // The title has the shown name, and the box below the full name:
-      // ReactOS shell32 item_prop.cpp, SHELL_GetCaptionFromDataObject,
-      // asks for the caption with SHGDN_INFOLDER.
+      // The title and the name box have the shown name. ReactOS shell32
+      // item_prop.cpp, SHELL_GetCaptionFromDataObject, asks for the
+      // caption with SHGDN_INFOLDER. For the name box, ReactOS
+      // filedefext.cpp uses PathFindFileNameW, but ReactOS does not model
+      // the hide-extensions setting there; Windows shows the name with no
+      // hidden extension, and the Type line names the file type.
       const dialog = createDialog({
         title: `${displayName(node)} Properties`,
         onCancel: () => dialog.close("ok"),
@@ -1397,7 +1400,7 @@
       header.className = "dlg-props-header";
       const name = document.createElement("span");
       name.className = "dlg-props-name";
-      name.textContent = node.name;
+      name.textContent = displayName(node);
       header.append(createNodeIcon(node), name);
 
       const table = document.createElement("dl");

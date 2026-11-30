@@ -394,12 +394,11 @@ document.addEventListener("keydown", async (e) => {
         return;
       }
       const desktopList = document.getElementById("desktop-icons");
-      // Ctrl+Space toggles the icon, and an icon that it selects becomes
-      // the selection mark, like Wine's LISTVIEW_KeySelection.
-      if ((e.ctrlKey || e.metaKey) && e.key === " " && desktopIcon) {
+      // Space selects the focused icon, Shift+Space the range to it, and
+      // Ctrl+Space toggles it, like XP's list view.
+      if (e.key === " " && !e.altKey && desktopIcon) {
         e.preventDefault();
-        if (desktopIcon.classList.toggle("selected"))
-          desktopList.dataset.selectionMark = desktopIcon.dataset.desktopId;
+        selectListItemByKey(desktopList, desktopIcons, desktopIcon, e, false);
         return;
       }
       // The arrow keys, Home and End select like Explorer's icon views.
@@ -524,6 +523,21 @@ document.addEventListener("keydown", async (e) => {
       if (typeaheadTarget) {
         selectOnlyListItem(explorerSurface, explorerItems, typeaheadTarget);
         typeaheadTarget.focus();
+        renderExplorerSelection(explorerWin);
+        return;
+      }
+      // Space acts on the focused item like on the desktop. The browser
+      // would make it a click, which moves the mark on Ctrl+Space also
+      // when the item becomes unselected.
+      if (e.key === " " && !e.altKey && explorerItem) {
+        e.preventDefault();
+        selectListItemByKey(
+          explorerSurface,
+          explorerItems,
+          explorerItem,
+          e,
+          explorerSelectsByOrder(explorerSurface),
+        );
         renderExplorerSelection(explorerWin);
         return;
       }

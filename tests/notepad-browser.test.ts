@@ -361,7 +361,7 @@ test("Notepad opens a file dropped on it, like XP", async () => {
   await flushShell();
   // Like XP, the question names the file by its full path.
   expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
-    `The text in the ${h.fs.getPath(h.file.id)} file has changed.`,
+    "The text in the C:\\Documents and Settings\\astro\\My Documents\\note.txt file has changed.",
   );
   await h.answer("cancel");
   expect(h.editor.value).toBe("changed");

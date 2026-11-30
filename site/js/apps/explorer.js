@@ -2070,6 +2070,7 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
   if (!items.dataset.dropWired) {
     items.dataset.dropWired = "true";
     wireFolderDropTarget(items, folder.id);
+    wireListFocusMark(items, ".explorer-item");
   }
   if (takesDrop) items.dataset.dropDestinationId = folder.id;
   else delete items.dataset.dropDestinationId;
@@ -2110,6 +2111,9 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
       }
     } else if (!kept) focusExplorerList(win);
   };
+  // Another folder starts with no mark, like Wine's
+  // LISTVIEW_DeleteAllItems.
+  if (win.renderedFolderId !== folder.id) delete items.dataset.selectionMark;
   win.renderedFolderId = folder.id;
   items.dataset.view = view;
   items.innerHTML = "";
@@ -2372,7 +2376,7 @@ const restoreDefaultDesktop = async () => {
 };
 
 const resetAstroXp = async () => {
-  USER_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  userStorageKeys().forEach((key) => localStorage.removeItem(key));
   XPDialogs.forgetFolderOptions();
   await fs.reset();
   await syncGameFiles();
