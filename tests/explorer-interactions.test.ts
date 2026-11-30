@@ -556,6 +556,12 @@ test("Paint opens a new Bitmap Image with its name and saves to it, like XP", as
   expect(fs.getNode(pic.id).content).toStartWith("data:image/bmp");
   expect(fs.getNode(pic.id).size).toBeGreaterThan(0);
   expect(paint.querySelector(".title-text").textContent).toBe("pic - Paint");
+  // The save drew the folder again behind Paint. When Paint closes, the
+  // folder gives the keys back to pic, like XP.
+  paint.querySelector(".close-btn").click();
+  for (let i = 0; i < 4; i += 1) await flushShell();
+  expect(win.classList.contains("active")).toBeTrue();
+  expect(s.document.activeElement === h.item(pic.id)).toBeTrue();
 });
 
 test("a right-click on the empty list opens the folder's menu, like XP", async () => {

@@ -1137,37 +1137,37 @@ const giveKeysInWindow = (win, target) => {
   target.focus({ preventScroll: true });
 };
 
-// The window that is active now, or null.
-const activeWindowId = () => focusedGameId;
+// The number of window activations so far. A dialog that closes compares
+// it with the number at its open: a change means that the user or a
+// program made a window the active one while the dialog was open.
+let windowActivations = 0;
 
-// True when a dialog that closes must not give the keys back to the element
-// that had them before it opened. Like XP, the window that became the
-// active one while the dialog was open, such as a program that Run started,
-// is the foreground window and keeps the keys. This is also true for an
-// element outside every window, such as the Start button or a desktop icon.
-// A window that went behind does not come back to the top: it keeps the
-// element for the time that it becomes active again.
-const keepsKeysForLater = (element, activeAtOpen) => {
-  const active = openWindows.get(focusedGameId);
-  const win = openWindows.get(
-    element.closest(".xp-window[data-game]")?.dataset.game,
-  );
-  const behind = !!win && !!active && win !== active;
-  if (behind) win.el.lastFocusedElement = element;
-  if (
-    !behind &&
-    (!active || active.minimized || focusedGameId === activeAtOpen)
-  )
-    return false;
-  giveKeysToActiveWindow();
-  return true;
+// The top window that is not minimized: the next window in XP's z-order.
+const topOpenWindow = () => {
+  let top = null;
+  openWindows.forEach((win) => {
+    if (!win.minimized && (!top || win.zIndex > top.zIndex)) top = win;
+  });
+  return top;
 };
-window.XPShell = { ...window.XPShell, activeWindowId, keepsKeysForLater };
+
+window.XPShell = {
+  ...window.XPShell,
+  windowActivations: () => windowActivations,
+  // The layer of the top window and a call that gives it the keys, or null.
+  topWindow: () => {
+    const win = topOpenWindow();
+    return (
+      win && { layer: win.zIndex, giveKeys: () => focusWindow(win.gameId) }
+    );
+  },
+};
 
 // Makes a window the active one, like XP's foreground window: on top, with
 // the active task button, the title and the sound. It does not move the keys.
 const activateWindow = (win) => {
   const { gameId } = win;
+  windowActivations += 1;
   focusedGameId = gameId;
   soundGameId = null;
   win.needsAttention = false;
@@ -1259,13 +1259,7 @@ const setWindowTopmost = (gameId, topmost) => {
 };
 
 const focusTopWindow = () => {
-  let topWin = null;
-  openWindows.forEach((win) => {
-    if (!win.minimized && (!topWin || win.zIndex > topWin.zIndex)) {
-      topWin = win;
-    }
-  });
-
+  const topWin = topOpenWindow();
   if (topWin) {
     focusWindow(topWin.gameId);
   } else {

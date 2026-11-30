@@ -2086,6 +2086,13 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     win.renderedFolderId === folder.id && itemHadFocus
       ? focusedItem.dataset.nodeId
       : null;
+  // A window that is not active keeps the item that it gives the keys to
+  // when it becomes active again, like XP. The render keeps it by id.
+  const rememberedItem = win.el.lastFocusedElement?.closest(".explorer-item");
+  const rememberedId =
+    win.renderedFolderId === folder.id && items.contains(rememberedItem)
+      ? rememberedItem.dataset.nodeId
+      : null;
   // The render removes any open rename box, so its blur must not rename the
   // file, also when the folder changes. In the same folder, the box opens
   // again with the text typed so far.
@@ -2290,6 +2297,7 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
       wireFolderDropTarget(item, node.id);
     items.appendChild(item);
     if (node.id === focusedId) item.focus({ preventScroll: true });
+    if (node.id === rememberedId) win.el.lastFocusedElement = item;
   });
   explorerContent.querySelector(".explorer-status").textContent =
     `${children.length} ${children.length === 1 ? "object" : "objects"}`;

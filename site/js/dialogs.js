@@ -701,7 +701,11 @@
     owner = null,
   } = {}) => {
     const previouslyFocused = document.activeElement;
-    const activeAtOpen = globalThis.XPShell?.activeWindowId();
+    // A dialog from a window, a dialog or the desktop gives the keys back
+    // to it. A dialog from the Start menu or the taskbar, such as Run, has
+    // no owner, like XP.
+    const owned = !!previouslyFocused.closest(".xp-window, #desktop-icons");
+    const activationsAtOpen = globalThis.XPShell?.windowActivations();
 
     const overlay = document.createElement("div");
     overlay.className = "xp-dialog-overlay";
@@ -753,35 +757,44 @@
 
     let resultCallback = null;
 
-    // The keys go back to the control that had them. A control that is
-    // gone or hidden, like the item of a closed menu, cannot take them.
-    // Then a modal dialog, a dialog under this one, the active window or
-    // the desktop gets them, like XP. They never stay on the page.
-    const giveKeysBack = (openedLater) => {
-      // A dialog that opened while this one was open keeps the keys, like
-      // XP. For example, a question of a program that Run started, or a
-      // new Run that the command `run` opened.
-      if (openedLater && takeDialogKeys(openedLater)) return;
-      // A window that became the active one while the dialog was open,
-      // such as a program that Run started, keeps the keys, like XP.
+    // Like XP, the owner gets the keys back, at the control that had them,
+    // unless a window became the active one while the dialog was open.
+    // Else, and for a dialog with no owner, the top item gets them: the
+    // window or modeless dialog that was used last, like the next window
+    // in XP's z-order. An open modal dialog is above the others. The Start
+    // button, and then the desktop, get them only when there is no such
+    // item.
+    const giveKeysTo = (element) => {
       if (
-        globalThis.XPShell?.keepsKeysForLater(previouslyFocused, activeAtOpen)
+        element === document.body ||
+        !element.isConnected ||
+        element.closest("[hidden]")
       )
-        return;
-      if (
-        previouslyFocused !== document.body &&
-        previouslyFocused.isConnected &&
-        !previouslyFocused.closest("[hidden]")
-      ) {
-        previouslyFocused.focus();
-        if (document.activeElement === previouslyFocused) return;
+        return false;
+      element.focus();
+      return document.activeElement === element;
+    };
+    const giveKeysToTopItem = () => {
+      const layer = (entry) => Number(entry.el.parentElement.style.zIndex);
+      const dialogTop = dialogStack
+        .filter((entry) => !entry.el.parentElement.hidden)
+        .reduce(
+          (top, entry) => (!top || layer(entry) > layer(top) ? entry : top),
+          null,
+        );
+      const windowTop = globalThis.XPShell?.topWindow();
+      if (windowTop && (!dialogTop || windowTop.layer > layer(dialogTop))) {
+        windowTop.giveKeys();
+        return true;
       }
-      if (takeKeys()) return;
-      (
-        dialogStack.at(-1)?.defaultButton ||
-        document.querySelector(".xp-window.active:not(.xp-dialog)") ||
-        document.getElementById("desktop-icons")
-      ).focus();
+      return !!dialogTop && takeDialogKeys(dialogTop);
+    };
+    const giveKeysBack = () => {
+      const used =
+        globalThis.XPShell?.windowActivations() !== activationsAtOpen;
+      if (owned && !used && giveKeysTo(previouslyFocused)) return;
+      if (giveKeysToTopItem() || giveKeysTo(previouslyFocused)) return;
+      document.getElementById("desktop-icons").focus();
     };
 
     const dialog = {
@@ -796,14 +809,12 @@
       },
       close(result = null) {
         if (!dialogStack.includes(dialog)) return;
-        const index = dialogStack.indexOf(dialog);
-        const openedLater = dialogStack[index + 1] && dialogStack.at(-1);
-        dialogStack.splice(index, 1);
+        dialogStack.splice(dialogStack.indexOf(dialog), 1);
         overlay.remove();
         if (!dialogStack.length) {
           document.removeEventListener("keydown", handleGlobalKeydown, true);
         }
-        giveKeysBack(openedLater);
+        giveKeysBack();
         if (resultCallback) resultCallback(result);
       },
       cancel: onCancel || (() => dialog.close(null)),
