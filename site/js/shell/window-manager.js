@@ -1109,17 +1109,17 @@ const whenWindowCloses = (win, signal) =>
       resolve();
       return;
     }
-    const listeners = (win.closeListeners ??= []);
     const stop = () => {
-      const index = listeners.indexOf(listener);
-      if (index >= 0) listeners.splice(index, 1);
+      win.closeListeners = win.closeListeners.filter(
+        (other) => other !== listener,
+      );
       resolve();
     };
     const listener = () => {
       signal?.removeEventListener("abort", stop);
       resolve();
     };
-    listeners.push(listener);
+    (win.closeListeners ??= []).push(listener);
     signal?.addEventListener("abort", stop, { once: true });
   });
 

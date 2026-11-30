@@ -25,6 +25,20 @@ const open = async () => {
   return { s, win, $, toolbar, menu, command };
 };
 
+// Issue #276. Two opens before the system windows load make one window:
+// the second open finds the window that the first one made.
+test("two quick opens of Control Panel make one window", async () => {
+  const s = await login(await loadShell({ preloadApplications: false }));
+  clickStartAction(s, "controlPanel");
+  clickStartAction(s, "controlPanel");
+  for (let i = 0; i < 10; i++) await flushShell();
+  const panels = s.document.querySelectorAll(
+    '.xp-window[data-game="__control-panel"]',
+  );
+  expect(panels).toHaveLength(1);
+  expect(panels[0].classList.contains("active")).toBeTrue();
+});
+
 test("Control Panel keeps XP's title, address and history across its pages", async () => {
   const { s, win, $, toolbar } = await open();
   const title = () => win.querySelector(".title-text").textContent;

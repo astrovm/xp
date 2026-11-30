@@ -1901,7 +1901,7 @@ const openExplorerContextMenu = (
   menu.addEventListener("keydown", (event) => {
     // The keys move only among the items of the menu or submenu that has
     // the focus.
-    const scope = event.target.closest('[role="menu"]') || menu;
+    const scope = event.target.closest('[role="menu"]');
     const buttons = [...scope.querySelectorAll("button:not(:disabled)")].filter(
       (button) => button.closest('[role="menu"]') === scope,
     );

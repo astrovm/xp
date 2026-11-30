@@ -1092,15 +1092,23 @@
   // extension.
   const HIDE_EXTENSIONS_KEY = "hideKnownExtensions";
   const FOLDER_OPTIONS_EVENT = "xp-folder-options-change";
+  // The setting is read once and kept, so Apply works for the session even
+  // when the browser blocks storage.
+  let hideKnownExtensions = null;
   const hidesKnownExtensions = () => {
-    try {
-      return localStorage.getItem(HIDE_EXTENSIONS_KEY) !== "false";
-    } catch {
-      return true;
+    if (hideKnownExtensions === null) {
+      try {
+        hideKnownExtensions =
+          localStorage.getItem(HIDE_EXTENSIONS_KEY) !== "false";
+      } catch {
+        hideKnownExtensions = true;
+      }
     }
+    return hideKnownExtensions;
   };
   // Explorer and the desktop show the new names at once, like XP.
   const setHideKnownExtensions = (hide) => {
+    hideKnownExtensions = hide;
     try {
       localStorage.setItem(HIDE_EXTENSIONS_KEY, String(hide));
     } catch {

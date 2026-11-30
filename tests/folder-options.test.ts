@@ -263,3 +263,39 @@ test("the saved setting lasts, and Control Panel opens Folder Options too", asyn
     .querySelector('[data-folder-option="hide-extensions"]');
   expect(box.checked).toBeFalse();
 });
+
+test("with blocked storage, names hide like a new XP and Apply works until a reload", async () => {
+  const s = await loadShell();
+  const realStorage = s.window.localStorage;
+  const blocked = (key) => {
+    if (key === "hideKnownExtensions") throw new Error("blocked");
+  };
+  Object.defineProperty(s.window, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => (blocked(key), realStorage.getItem(key)),
+      removeItem: (key) => realStorage.removeItem(key),
+      setItem: (key, value) => (blocked(key), realStorage.setItem(key, value)),
+    },
+  });
+  try {
+    await login(s);
+    const fs = s.window.VirtualFS;
+    const note = fs.createFile(fs.DESKTOP, "todo.txt", { content: "" });
+    await settle();
+    const label = () =>
+      s.document.querySelector(
+        `.desktop-icon[data-desktop-id="${note.id}"] .icon-label`,
+      ).textContent;
+    expect(label()).toBe("todo");
+    s.window.XPDialogs.setHideKnownExtensions(false);
+    await settle();
+    expect(label()).toBe("todo.txt");
+    expect(s.window.XPDialogs.hidesKnownExtensions()).toBeFalse();
+  } finally {
+    Object.defineProperty(s.window, "localStorage", {
+      configurable: true,
+      value: realStorage,
+    });
+  }
+});
