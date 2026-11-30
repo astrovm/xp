@@ -424,9 +424,7 @@ test("Paint saves through the shell's Save As dialog into My Pictures", async ()
   for (let i = 0; i < 20 && !fs.findChild(fs.MY_PICTURES, "sketch.bmp"); i++)
     await flushShell();
   expect(fs.findChild(fs.MY_PICTURES, "sketch.bmp")).toBeTruthy();
-  expect(win.querySelector(".title-text").textContent).toBe(
-    "sketch - Paint",
-  );
+  expect(win.querySelector(".title-text").textContent).toBe("sketch - Paint");
 });
 
 test("game shortcuts open at full width on roomy desktops and ignore uninstalled games", async () => {
