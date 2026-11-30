@@ -254,6 +254,8 @@ export class CommandSession {
     );
     // The variables that this cmd starts with. SET does not change them.
     this.startEnvironment = new Map(this.environment);
+    // Ends when this cmd ends, so START /WAIT stops waiting for a window.
+    this.ending = new AbortController();
   }
 
   // The folder the session is in. Like XP, nothing deletes, moves or
@@ -267,8 +269,10 @@ export class CommandSession {
     this.fs.useFolder(this, id);
   }
 
-  // The window closes: the folders are free again.
+  // The window closes, or Task Manager ends this cmd: the folders are
+  // free again, and START /WAIT waits no more.
   close() {
+    this.ending.abort();
     this.fs.releaseFolder(this);
     this.fs.releaseFolder(this.jobFolder);
   }
@@ -1452,7 +1456,9 @@ export class CommandSession {
     return wait
       ? {
           output: "",
-          wait: window.then((win) => win && this.context.whenClosed(win)),
+          wait: window.then(
+            (win) => win && this.context.whenClosed(win, this.ending.signal),
+          ),
         }
       : { output: "" };
   }

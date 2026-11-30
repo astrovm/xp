@@ -195,11 +195,10 @@ export const renderTerminal = (context, program, programId, options) => {
   const run = async (command, { echo = true } = {}) => {
     const line = command.trim();
     const enteredPrompt = current().prompt;
-    // The line as the screen shows it when the command ends. shell is the
-    // cmd that runs it. stop ends the wait of the line.
+    // The line as the screen shows it when the command ends. stop ends
+    // the wait of the line.
     const own = {
       echo: echo ? `${enteredPrompt}${command}\n` : "",
-      shell: shells.at(-1),
       ended: false,
     };
     const stopped = new Promise((resolve) => (own.stop = resolve));
@@ -216,7 +215,6 @@ export const renderTerminal = (context, program, programId, options) => {
     // With no command, it shows its banner.
     while (result.shell) {
       const session = startShell(current(), result.shell.close, result.shell);
-      own.shell = shells.at(-1);
       const shellCommand = result.shell.command?.trim();
       if (shellCommand) showTitle(`${session.title} - ${shellCommand}`);
       result =
@@ -426,8 +424,12 @@ export const renderTerminal = (context, program, programId, options) => {
       feed();
       return true;
     },
+    // The window closes: the line that runs stops, also while it waits
+    // for a window of START /WAIT or for a key, and its sessions end.
     unmount: () => {
+      const line = running;
       running = null;
+      line?.stop();
       stopWaitingKey();
       shells.forEach(({ session }) => session.close());
     },

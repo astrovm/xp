@@ -419,40 +419,46 @@ const renderTaskButtons = () => {
   }
 };
 
+// Like user32's CascadeWindows and TileWindows, which the XP taskbar
+// calls, a window with no sizing frame, such as Calculator, only moves to
+// its place and keeps its size.
 const arrangeTaskbarWindows = (mode, members = [...openWindows.values()]) => {
   const windows = members.filter((win) => !win.minimized);
   if (!windows.length) return;
   const { width, height } = getDesktopSize();
   windows.forEach((win, index) => {
     if (win.maximized) toggleMaximize(win.gameId);
+    let place;
     if (mode === "cascade") {
       const offset = index * 26;
-      Object.assign(win.el.style, {
+      place = {
         left: `${Math.min(offset, width - 340)}px`,
         top: `${Math.min(offset, height - 240)}px`,
         width: `${Math.max(340, width - Math.min(offset, 130))}px`,
         height: `${Math.max(240, height - Math.min(offset, 130))}px`,
-      });
+      };
     } else {
       const horizontal = mode === "tile-horizontal";
       const count = windows.length;
-      Object.assign(
-        win.el.style,
-        horizontal
-          ? {
-              left: "0px",
-              top: `${(index * height) / count}px`,
-              width: `${width}px`,
-              height: `${height / count}px`,
-            }
-          : {
-              left: `${(index * width) / count}px`,
-              top: "0px",
-              width: `${width / count}px`,
-              height: `${height}px`,
-            },
-      );
+      place = horizontal
+        ? {
+            left: "0px",
+            top: `${(index * height) / count}px`,
+            width: `${width}px`,
+            height: `${height / count}px`,
+          }
+        : {
+            left: `${(index * width) / count}px`,
+            top: "0px",
+            width: `${width / count}px`,
+            height: `${height}px`,
+          };
     }
+    if (!canResize(win)) {
+      delete place.width;
+      delete place.height;
+    }
+    Object.assign(win.el.style, place);
   });
   focusWindow(windows[windows.length - 1].gameId);
 };

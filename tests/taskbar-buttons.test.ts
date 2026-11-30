@@ -416,3 +416,102 @@ test("Taskbar Properties leaves Group similar buttons unchecked when grouping is
     s.document.querySelector('[data-taskbar-setting="group"]').checked,
   ).toBeFalse();
 });
+
+const setDesktopSize = (s, width, height) => {
+  Object.defineProperties(s.document.getElementById("desktop"), {
+    clientWidth: { configurable: true, value: width },
+    clientHeight: { configurable: true, value: height },
+  });
+  Object.defineProperty(
+    s.document.getElementById("task-buttons"),
+    "clientWidth",
+    { configurable: true, value: width - 200 },
+  );
+};
+const systemMenuOf = (s, id) => {
+  context(s, s.document.querySelector(`.task-button[data-game="${id}"]`));
+  return s.document.getElementById("window-system-menu");
+};
+const enabledCommands = (menu) =>
+  [...menu.querySelectorAll("[data-command]")]
+    .filter((item) => !item.disabled)
+    .map((item) => item.dataset.command);
+
+// Issue #276. In XP, the system menu of a minimized window, from its
+// taskbar button, has Restore, Maximize and Close. Maximize shows the
+// window maximized. A window with no Maximize box, such as Calculator,
+// has only Restore and Close.
+test("the system menu of a minimized window offers Restore, Maximize and Close, like XP", async () => {
+  const s = await login(await loadShell());
+  setDesktopSize(s, 1024, 738);
+  await runCommand(s, "notepad");
+  await runCommand(s, "calc");
+  const notepad = windowOf(s, "__notepad");
+  notepad.querySelector(".minimize-btn").click();
+  await settle();
+  let menu = systemMenuOf(s, "__notepad");
+  expect(menu.hidden).toBeFalse();
+  expect(enabledCommands(menu)).toEqual(["restore", "maximize", "close"]);
+  menu.querySelector('[data-command="maximize"]').click();
+  await settle();
+  expect(menu.hidden).toBeTrue();
+  expect(hidden(s, "__notepad")).toBeFalse();
+  expect(notepad.classList.contains("maximized")).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeTrue();
+  // A maximized window that is minimized still offers Maximize, and it
+  // comes back maximized.
+  notepad.querySelector(".minimize-btn").click();
+  await settle();
+  menu = systemMenuOf(s, "__notepad");
+  expect(enabledCommands(menu)).toEqual(["restore", "maximize", "close"]);
+  menu.querySelector('[data-command="maximize"]').click();
+  await settle();
+  expect(hidden(s, "__notepad")).toBeFalse();
+  expect(notepad.classList.contains("maximized")).toBeTrue();
+  // An open window that is maximized offers Restore, not Maximize.
+  menu = systemMenuOf(s, "__notepad");
+  expect(enabledCommands(menu)).toEqual(["restore", "minimize", "close"]);
+  press(s, s.document.body, "Escape");
+  windowOf(s, "__calculator").querySelector(".minimize-btn").click();
+  await settle();
+  menu = systemMenuOf(s, "__calculator");
+  expect(enabledCommands(menu)).toEqual(["restore", "close"]);
+  press(s, s.document.body, "Escape");
+});
+
+// Issue #276. XP's taskbar arranges windows with user32's CascadeWindows
+// and TileWindows. These change the size only of a window that has a
+// sizing frame (WS_THICKFRAME). A window with a fixed size, such as
+// Calculator, only moves to its place.
+test("Cascade and Tile move a fixed-size window and keep its size", async () => {
+  const s = await login(await loadShell());
+  setDesktopSize(s, 1024, 738);
+  await runCommand(s, "calc");
+  await runCommand(s, "notepad");
+  const calc = windowOf(s, "__calculator");
+  const notepad = windowOf(s, "__notepad");
+  const size = (win) => [win.style.width, win.style.height];
+  const place = (win) => [win.style.left, win.style.top];
+  const calcSize = size(calc);
+  const arrange = async (action) => {
+    context(s, s.document.getElementById("taskbar"));
+    s.document.querySelector(`[data-taskbar-action="${action}"]`).click();
+    await settle();
+  };
+  calc.style.left = "300px";
+  calc.style.top = "200px";
+  await arrange("cascade");
+  expect(size(calc)).toEqual(calcSize);
+  expect(place(calc)).toEqual(["0px", "0px"]);
+  expect(place(notepad)).toEqual(["26px", "26px"]);
+  expect(size(notepad)).toEqual(["998px", "712px"]);
+  await arrange("tile-horizontal");
+  expect(size(calc)).toEqual(calcSize);
+  expect(place(calc)).toEqual(["0px", "0px"]);
+  expect(place(notepad)).toEqual(["0px", "369px"]);
+  expect(size(notepad)).toEqual(["1024px", "369px"]);
+  await arrange("tile-vertical");
+  expect(size(calc)).toEqual(calcSize);
+  expect(place(notepad)).toEqual(["512px", "0px"]);
+  expect(size(notepad)).toEqual(["512px", "738px"]);
+});

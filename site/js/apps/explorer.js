@@ -181,6 +181,7 @@ const RUN_PROGRAMS = Object.fromEntries(
     ["notepad", "__notepad"],
     ["pbrush", "__paint"],
     ["pinball", "__pinball"],
+    ["sndvol32", "__volume-control"],
     ["sol", "__solitaire"],
     ["spider", "__spider-solitaire"],
     ["taskmgr", "__task-manager"],
@@ -205,22 +206,25 @@ const runArgumentPath = (args) => /^"([^"]*)"?/.exec(args)?.[1] ?? args;
 
 // Opens a program with the item that its arguments name, like XP. base is
 // the path of the folder that the program starts in. A missing item gets
-// the program's own message.
-const runProgram = (programId, args, base) => {
+// the program's own message. opened gets the window when a new one opens.
+const runProgram = (programId, args, base, opened) => {
   if (programId === "explorer") return runExplorer(args, base);
-  if (programId === "__command-prompt") return runCommandPrompt(args);
+  if (programId === "__command-prompt") return runCommandPrompt(args, opened);
   const path = runArgumentPath(args);
   const application = window.XPApplicationRegistry.get(programId);
-  if (application.kind === "system") return openSystemWindow(programId);
-  if (path && programId === "__notepad") return runNotepad(path, base);
+  if (application.kind === "system")
+    return openSystemWindow(programId, { opened });
+  if (path && programId === "__notepad") return runNotepad(path, base, opened);
   // XP's Hearts takes no arguments. It shows an empty error and does not
   // start.
   if (path && programId === "__hearts")
     return XPDialogs.alert("", "The Microsoft Hearts Network", "error");
   // Calculator and the other games do not use their arguments, like XP.
-  if (!path || programId !== "__paint") return openXPProgram(programId);
+  if (!path || programId !== "__paint")
+    return openXPProgram(programId, { opened });
   const node = findRunNode(path, base);
-  if (node?.type === "file") return openXPProgram(programId, { file: node });
+  if (node?.type === "file")
+    return openXPProgram(programId, { file: node, opened });
   return XPDialogs.alert(
     `${path} was not found.`,
     application.title,
@@ -269,31 +273,34 @@ const runExplorer = (args, base) => {
 
 // XP's cmd opens a new window each time. The window reads its arguments,
 // such as "/c dir" or "/k dir", like cmd.exe.
-const runCommandPrompt = (args) =>
-  openXPProgram("__command-prompt", { arguments: args });
+const runCommandPrompt = (args, opened) =>
+  openXPProgram("__command-prompt", { arguments: args, opened });
 
 // XP's Notepad opens the file. A name with no extension that no file has
 // gets ".txt", like XP: "notepad foo" opens or asks for "foo.txt".
-const runNotepad = (path, base) => {
+const runNotepad = (path, base, opened) => {
   const node = findRunNode(path, base);
-  if (node?.type === "file") return openXPProgram("__notepad", { file: node });
+  if (node?.type === "file")
+    return openXPProgram("__notepad", { file: node, opened });
   const named = path.split("\\").at(-1).includes(".") ? path : `${path}.txt`;
   const file = findRunNode(named, base);
-  if (file?.type === "file") return openXPProgram("__notepad", { file });
-  return createNotepadFile(named, base);
+  if (file?.type === "file")
+    return openXPProgram("__notepad", { file, opened });
+  return createNotepadFile(named, base, opened);
 };
 
 // Runs a program that XP has by its name, such as "notepad" or
 // "winmine.exe", from the folder with the path base. The Command Prompt
-// uses it. It is false for a name that is not a program.
-const runNamedProgram = (name, args, base) => {
+// uses it. It is false for a name that is not a program, else a promise
+// that ends when the program has opened its window, if it opens one.
+// opened gets that window. A message, such as Hearts' error, is no
+// window. Like XP, explorer.exe gives its folder to the Explorer that
+// runs and ends at once, so it has no window.
+const runNamedProgram = (name, args, base, opened) => {
   const programId = RUN_PROGRAMS[name.toLowerCase()];
   if (!programId) return false;
-  // The window that the program opens, if it opens one. A message, such
-  // as Hearts' error, is no window. Like XP, explorer.exe gives its folder
-  // to the Explorer that runs and ends at once, so it has no window.
-  return Promise.resolve(runProgram(programId, args, base)).then((result) =>
-    result?.gameId && programId !== "explorer" ? result : null,
+  return Promise.resolve(
+    runProgram(programId, args, base, programId === "explorer" ? null : opened),
   );
 };
 
@@ -301,7 +308,7 @@ const runNamedProgram = (name, args, base) => {
 // exist. No opens an empty Notepad, and Cancel opens nothing. It gives the
 // Notepad window, or null: like XP, Notepad asks in its own process, so
 // START /WAIT and /MAX act on the window that opens after the question.
-const createNotepadFile = async (path, base) => {
+const createNotepadFile = async (path, base, opened) => {
   const answer = await XPDialogs.message({
     title: "Notepad",
     text: `Cannot find the ${path} file.\n\nDo you want to create a new file?`,
@@ -309,7 +316,7 @@ const createNotepadFile = async (path, base) => {
     buttons: XPDialogs.BUTTON_SETS.yesNoCancel,
   });
   if (answer === "cancel") return null;
-  if (answer === "no") return openXPProgram("__notepad");
+  if (answer === "no") return openXPProgram("__notepad", { opened });
   const fullPath = runFullPath(path, base);
   const separator = fullPath.lastIndexOf("\\");
   const parent = findRunNode(fullPath.slice(0, separator));
@@ -321,7 +328,7 @@ const createNotepadFile = async (path, base) => {
       parent.id,
       fullPath.slice(separator + 1),
     );
-    return openXPProgram("__notepad", { file });
+    return openXPProgram("__notepad", { file, opened });
   } catch (error) {
     await XPDialogs.alert(error.message, "Notepad", "error");
     return null;
@@ -2232,11 +2239,13 @@ window.addEventListener("message", (event) => {
   });
 });
 
-fs.registerFileType(".game", (file) => {
-  if (file.app && gamesList[file.app]) {
-    openGameWindow(file.app);
-  }
-});
+// Like an XP shortcut, a game opens its window: START /WAIT waits for it,
+// and /MAX maximizes it.
+fs.registerFileType(".game", (file, { opened } = {}) =>
+  file.app && gamesList[file.app]
+    ? openGameWindow(file.app, opened)
+    : undefined,
+);
 fs.registerFileType("app:__recycle-bin", () =>
   openSystemWindow("__recycle-bin"),
 );

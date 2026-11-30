@@ -336,7 +336,9 @@ export async function loadShell({
   const script = document.createElement("script");
   script.textContent =
     (await Promise.all(shellScripts.map(readScript))).join("\n") +
-    "\nwindow.__completeBootForTest = finishBootSequence;";
+    "\nwindow.__completeBootForTest = finishBootSequence;" +
+    // The open windows, for tests that check what a window keeps.
+    "\nwindow.__openWindowsForTest = openWindows;";
   document.body.appendChild(script);
 
   const applicationBundle = await Bun.build({

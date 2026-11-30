@@ -1101,11 +1101,26 @@ const focusWindow = (gameId) => {
 };
 
 // A promise that ends when the window closes. A window that is not open
-// any more ends it at once.
-const whenWindowCloses = (win) =>
+// any more ends it at once. The signal of the one that waits, such as a
+// Command Prompt that closes, ends the wait and drops the listener.
+const whenWindowCloses = (win, signal) =>
   new Promise((resolve) => {
-    if (openWindows.get(win.gameId) !== win) resolve();
-    else (win.closeListeners ??= []).push(resolve);
+    if (openWindows.get(win.gameId) !== win || signal?.aborted) {
+      resolve();
+      return;
+    }
+    const listeners = (win.closeListeners ??= []);
+    const stop = () => {
+      const index = listeners.indexOf(listener);
+      if (index >= 0) listeners.splice(index, 1);
+      resolve();
+    };
+    const listener = () => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    };
+    listeners.push(listener);
+    signal?.addEventListener("abort", stop, { once: true });
   });
 
 // A program gives the keys to a control of its window, such as after a
@@ -2064,12 +2079,14 @@ const openWindowSystemMenu = (win, clientX, clientY) => {
   const menu = document.getElementById("window-system-menu");
   systemMenuWin = win;
 
+  // Like XP, a minimized window offers Restore, Maximize and Close. It
+  // maximizes also when it was maximized before it was minimized.
   const enabled = {
     restore: win.maximized || win.minimized,
     move: !win.maximized && !win.minimized,
     size: !win.maximized && !win.minimized && canResize(win),
     minimize: !win.minimized,
-    maximize: !win.maximized && !win.minimized && canMaximize(win),
+    maximize: (win.minimized || !win.maximized) && canMaximize(win),
     close: true,
   };
   menu.querySelectorAll("[data-command]").forEach((button) => {
@@ -2225,6 +2242,14 @@ const runSystemMenuCommand = (win, command) => {
       toggleMaximize(win.gameId, { animate: true });
       break;
     case "maximize":
+      // A minimized window takes its maximized place while it is hidden,
+      // and then comes up from its taskbar button into it.
+      if (win.minimized) {
+        if (!win.maximized) toggleMaximize(win.gameId);
+        restoreWindow(win.gameId, { animate: true });
+        focusWindow(win.gameId);
+        break;
+      }
       toggleMaximize(win.gameId, { animate: true });
       break;
     case "minimize":
