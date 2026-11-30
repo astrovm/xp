@@ -517,6 +517,47 @@ test("Control Panel navigates categories, classic view and settings destinations
   ).toBeTrue();
 });
 
+// XP's Paint opens an empty file as a new white picture with that file's
+// name, and Save writes the picture to it (ReactOS mspaint dib.cpp,
+// DoLoadImageFile).
+test("Paint opens a new Bitmap Image with its name and saves to it, like XP", async () => {
+  const h = await setup();
+  const { s, fs, win, folder } = h;
+  const list = win.querySelector(".explorer-items");
+  list.dispatchEvent(
+    new s.window.PointerEvent("pointerdown", { bubbles: true, button: 2 }),
+  );
+  list.dispatchEvent(
+    new s.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+  );
+  win
+    .querySelector('.explorer-context-menu [data-action="new-bitmap"]')
+    .click();
+  await flushShell();
+  const rename = win.querySelector(".explorer-rename");
+  rename.value = "pic";
+  h.key(rename, "Enter");
+  await flushShell();
+  const pic = fs.findChild(folder.id, "pic.bmp");
+  expect(pic.size).toBe(0);
+  h.key(h.item(pic.id), "Enter");
+  for (let i = 0; i < 4; i += 1) await flushShell();
+  const paint = s.document.querySelector('.xp-window[data-game="__paint"]');
+  expect(s.document.querySelectorAll(".xp-dialog").length).toBe(0);
+  expect(paint.querySelector(".title-text").textContent).toBe("pic - Paint");
+  const canvas = paint.querySelector(".paint-canvas");
+  expect([canvas.width, canvas.height]).toEqual([516, 384]);
+  // A change, then Save, writes the picture to pic.bmp, with no Save As.
+  paint.querySelector('[data-paint-command="clear-image"]').click();
+  await flushShell();
+  paint.querySelector('[data-paint-command="save"]').click();
+  for (let i = 0; i < 4; i += 1) await flushShell();
+  expect(s.document.querySelectorAll(".xp-dialog").length).toBe(0);
+  expect(fs.getNode(pic.id).content).toStartWith("data:image/bmp");
+  expect(fs.getNode(pic.id).size).toBeGreaterThan(0);
+  expect(paint.querySelector(".title-text").textContent).toBe("pic - Paint");
+});
+
 test("a right-click on the empty list opens the folder's menu, like XP", async () => {
   const h = await setup();
   const { s, fs, win, folder, file } = h;

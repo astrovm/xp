@@ -389,13 +389,12 @@ test("Run gives a program's relative path from the profile folder, like XP", asy
   expect(fs.resolvePath(`${profile}\\foo.txt`) === null).toBeFalse();
   expect(windowTitles(s)).toContain("foo - Notepad");
   await closeNotepad();
-  // Paint finds a picture in the profile folder too. The empty file is no
-  // picture, so Paint's own message shows: Paint got the file.
+  // Paint finds a picture in the profile folder too. It opens the empty
+  // file as a new picture with the file's name, like XP.
   fs.createFile(fs.USER_PROFILE, "pic.bmp");
   await run(s, "mspaint pic.bmp");
   await flushShell();
-  expect(lastDialog(s).textContent).toContain("Paint cannot read this file.");
-  await answer(s, "ok");
+  expect(windowTitles(s)).toContain("pic - Paint");
   // A path that starts with "\" is on drive C.
   await run(s, "notepad \\c.txt");
   await answer(s, "yes");

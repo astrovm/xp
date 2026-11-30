@@ -530,11 +530,11 @@ test("the Views menu offers Filmstrip only in picture folders", async () => {
 // Wine's set_main_item: an item that gets the focus becomes the mark when
 // the list has none, so Shift starts the range there. Another folder
 // starts with no mark, like Wine's LISTVIEW_DeleteAllItems.
-test("with no mark, Shift starts the range at the focused item, like XP", async () => {
+test("with no mark, Shift starts at the focused item, and another folder has no mark, like XP", async () => {
   const h = await openShell();
   const { fs, s } = h;
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "Marks");
-  const [, b] = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) =>
+  const [, b, , d] = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) =>
     fs.createFile(folder.id, name),
   );
   // Details goes by order, so the test needs no layout.
@@ -565,19 +565,26 @@ test("with no mark, Shift starts the range at the focused item, like XP", async 
     await flushShell();
   };
   expect(selected()).toEqual(["b"]);
-  // Here the focus is not on b after the Run box closes, so the test
-  // puts it back. The mark is already b.
-  h.item(win, b.id).focus();
+  // Run gives the keys to the window that it started, on the selected
+  // item, like XP. The item is the mark.
+  expect(s.document.activeElement === h.item(win, b.id)).toBeTrue();
   await shiftKey("ArrowDown");
   expect(selected()).toEqual(["b", "c"]);
-  // In another folder and back, the focused item is the new mark.
+  // Another folder starts with no mark, also after Back: a Shift click
+  // then selects only the item that it clicks, like XP.
+  h.item(win, b.id).dispatchEvent(
+    new s.window.MouseEvent("click", { bubbles: true }),
+  );
+  await flushShell();
   win.querySelector('[data-explorer-action="up"]').click();
   await flushShell();
   win.querySelector('[data-explorer-action="back"]').click();
   await flushShell();
-  h.item(win, b.id).focus();
-  await shiftKey("ArrowUp");
-  expect(selected()).toEqual(["a", "b"]);
+  h.item(win, d.id).dispatchEvent(
+    new s.window.MouseEvent("click", { bubbles: true, shiftKey: true }),
+  );
+  await flushShell();
+  expect(selected()).toEqual(["d"]);
 });
 
 test("Filmstrip shows the first picture, and Previous and Next wrap like XP", async () => {

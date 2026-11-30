@@ -213,6 +213,95 @@ test("Run goes behind a window that is used after it, and draws inactive", async
   expect(runAgain.classList.contains("active")).toBeFalse();
 });
 
+// The steps of Start, Run, as a user types them. Enter runs the command.
+const runFromStart = async (s, command) => {
+  const input = (await openRun(s)).querySelector(".shell-dialog-input");
+  input.value = command;
+  key(s, input, "Enter");
+  await settle();
+};
+const lastDialog = (s) => [...s.document.querySelectorAll(".xp-dialog")].at(-1);
+
+test("the window or the question that Run starts takes the keys, like XP", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const has = (element) => element.contains(s.document.activeElement);
+  const windowOf = (id) =>
+    s.document.querySelector(`.xp-window[data-game="${id}"]`);
+  const startButton = s.document.getElementById("start-button");
+  const click = async (element) => {
+    element.click();
+    await settle();
+  };
+  // Cancel starts nothing. The Start button gets the keys back.
+  await click((await openRun(s)).querySelector('[data-action="cancel"]'));
+  expect(s.document.activeElement === startButton).toBeTrue();
+  // A command that fails shows an error box. After it, Run has the keys,
+  // and after Run, the Start button.
+  await runFromStart(s, "nosuch");
+  await click(lastDialog(s).querySelector('[data-action="ok"]'));
+  expect(has(s.document.querySelector(".run-dialog"))).toBeTrue();
+  await click(s.document.querySelector('.run-dialog [data-action="cancel"]'));
+  expect(s.document.activeElement === startButton).toBeTrue();
+  // The window that Run starts is the foreground window, with the keys.
+  await runFromStart(s, `explorer ${fs.getPath(fs.MY_DOCUMENTS)}`);
+  const explorer = [
+    ...s.document.querySelectorAll(".xp-window[data-game]"),
+  ].find(
+    (win) => win.querySelector(".title-text").textContent === "My Documents",
+  );
+  expect(has(explorer)).toBeTrue();
+  // Also when a window was active: that window goes behind and keeps its
+  // control for later.
+  await runFromStart(s, "notepad");
+  const editor = windowOf("__notepad").querySelector("textarea");
+  expect(s.document.activeElement === editor).toBeTrue();
+  // A press on a title bar brings that window back with its control.
+  const press = async (win) => {
+    win
+      .querySelector(".title-bar")
+      .dispatchEvent(
+        new s.window.PointerEvent("pointerdown", { bubbles: true }),
+      );
+    await settle();
+  };
+  await press(explorer);
+  expect(has(explorer)).toBeTrue();
+  await press(windowOf("__notepad"));
+  expect(s.document.activeElement === editor).toBeTrue();
+  // A new Run, from the command `run`, keeps the keys.
+  await runFromStart(s, "run");
+  expect(s.document.querySelectorAll(".run-dialog").length).toBe(1);
+  expect(has(s.document.querySelector(".run-dialog"))).toBeTrue();
+  await click(s.document.querySelector('.run-dialog [data-action="cancel"]'));
+  // A question of the program that Run started keeps the keys.
+  await runFromStart(s, "notepad missing.txt");
+  expect(lastDialog(s).textContent).toContain("missing.txt");
+  expect(has(lastDialog(s))).toBeTrue();
+  await click(lastDialog(s).querySelector('[data-action="no"]'));
+
+  // Task Manager's New Task is a dialog of its window. Cancel gives the
+  // keys back to Task Manager, and the program that it starts takes them.
+  s.document
+    .getElementById("taskbar")
+    .dispatchEvent(
+      new s.window.MouseEvent("contextmenu", { bubbles: true, clientY: 700 }),
+    );
+  await click(s.document.querySelector('[data-taskbar-action="task-manager"]'));
+  const taskManager = windowOf("__task-manager");
+  const newTask = async () => {
+    await click(taskManager.querySelector('[data-tm-command="new-task"]'));
+    return s.document.querySelector(".run-dialog");
+  };
+  await click((await newTask()).querySelector('[data-action="cancel"]'));
+  expect(has(taskManager)).toBeTrue();
+  const input = (await newTask()).querySelector(".shell-dialog-input");
+  input.value = "calc";
+  key(s, input, "Enter");
+  await settle();
+  expect(has(windowOf("__calculator"))).toBeTrue();
+});
+
 test("Log Off closes Run", async () => {
   const s = await login(await loadShell());
   const run = await openRun(s);

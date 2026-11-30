@@ -701,6 +701,7 @@
     owner = null,
   } = {}) => {
     const previouslyFocused = document.activeElement;
+    const activeAtOpen = globalThis.XPShell?.activeWindowId();
 
     const overlay = document.createElement("div");
     overlay.className = "xp-dialog-overlay";
@@ -756,11 +757,17 @@
     // gone or hidden, like the item of a closed menu, cannot take them.
     // Then a modal dialog, a dialog under this one, the active window or
     // the desktop gets them, like XP. They never stay on the page.
-    const giveKeysBack = () => {
-      // A window that went behind another one while the dialog was open,
-      // such as behind a program that Run started, does not come back to
-      // the top. The window in front has the keys.
-      if (globalThis.XPShell?.keepsKeysForLater(previouslyFocused)) return;
+    const giveKeysBack = (openedLater) => {
+      // A dialog that opened while this one was open keeps the keys, like
+      // XP. For example, a question of a program that Run started, or a
+      // new Run that the command `run` opened.
+      if (openedLater && takeDialogKeys(openedLater)) return;
+      // A window that became the active one while the dialog was open,
+      // such as a program that Run started, keeps the keys, like XP.
+      if (
+        globalThis.XPShell?.keepsKeysForLater(previouslyFocused, activeAtOpen)
+      )
+        return;
       if (
         previouslyFocused !== document.body &&
         previouslyFocused.isConnected &&
@@ -789,12 +796,14 @@
       },
       close(result = null) {
         if (!dialogStack.includes(dialog)) return;
-        dialogStack.splice(dialogStack.indexOf(dialog), 1);
+        const index = dialogStack.indexOf(dialog);
+        const openedLater = dialogStack[index + 1] && dialogStack.at(-1);
+        dialogStack.splice(index, 1);
         overlay.remove();
         if (!dialogStack.length) {
           document.removeEventListener("keydown", handleGlobalKeydown, true);
         }
-        giveKeysBack();
+        giveKeysBack(openedLater);
         if (resultCallback) resultCallback(result);
       },
       cancel: onCancel || (() => dialog.close(null)),

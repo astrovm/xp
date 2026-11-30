@@ -1014,9 +1014,9 @@ test("programs take . and .. from the Command Prompt and from Run, like XP", asy
   await h.enter("notepad ..\\a.txt");
   expect(titles()).toContain("a - Notepad");
   await closeAll();
-  // Paint gets the file: the empty file is no picture.
+  // Paint gets the file, and opens the empty file with its name.
   await h.enter("mspaint ..\\p.bmp");
-  expect(lastDialog().textContent).toContain("Paint cannot read this file.");
+  expect(titles()).toContain("p - Paint");
   await closeAll();
   await h.enter("notepad ..\\new");
   lastDialog().querySelector('[data-action="yes"]').click();

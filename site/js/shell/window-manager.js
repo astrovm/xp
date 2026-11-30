@@ -1137,19 +1137,32 @@ const giveKeysInWindow = (win, target) => {
   target.focus({ preventScroll: true });
 };
 
-// True when the element is in a window that is behind the active window,
-// such as a window that a program from Run went in front of. Like XP, a
-// dialog that closes does not bring that window back to the top: the
-// window keeps the element for the time that it becomes active again.
-const keepsKeysForLater = (element) => {
+// The window that is active now, or null.
+const activeWindowId = () => focusedGameId;
+
+// True when a dialog that closes must not give the keys back to the element
+// that had them before it opened. Like XP, the window that became the
+// active one while the dialog was open, such as a program that Run started,
+// is the foreground window and keeps the keys. This is also true for an
+// element outside every window, such as the Start button or a desktop icon.
+// A window that went behind does not come back to the top: it keeps the
+// element for the time that it becomes active again.
+const keepsKeysForLater = (element, activeAtOpen) => {
+  const active = openWindows.get(focusedGameId);
   const win = openWindows.get(
     element.closest(".xp-window[data-game]")?.dataset.game,
   );
-  if (!win || !focusedGameId || win.gameId === focusedGameId) return false;
-  win.el.lastFocusedElement = element;
+  const behind = !!win && !!active && win !== active;
+  if (behind) win.el.lastFocusedElement = element;
+  if (
+    !behind &&
+    (!active || active.minimized || focusedGameId === activeAtOpen)
+  )
+    return false;
+  giveKeysToActiveWindow();
   return true;
 };
-window.XPShell = { ...window.XPShell, keepsKeysForLater };
+window.XPShell = { ...window.XPShell, activeWindowId, keepsKeysForLater };
 
 // Makes a window the active one, like XP's foreground window: on top, with
 // the active task button, the title and the sound. It does not move the keys.

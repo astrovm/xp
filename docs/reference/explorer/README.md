@@ -57,9 +57,11 @@ position and size. It builds on the shared window and dialog pass.
   the rectangle around the two items in the icon views and on the desktop
   (Wine comctl32 `listview.c`, `LISTVIEW_SetGroupSelection`). Ctrl moves
   only the focus, and Ctrl with a click selects or clears one item.
-  Ctrl+Shift with a click adds the range and keeps the mark. Space selects
-  the focused item, Shift+Space the range to it, and Ctrl+Space selects or
-  clears it. In a list with no mark, such as a folder that just opened, the
+  Ctrl+Shift with a click adds the range from the mark by order, in every
+  view and on the desktop, and keeps the mark (Wine
+  `LISTVIEW_AddGroupSelection`). Space selects only the focused item and
+  clears the rest of the selection, Shift+Space selects the range to it,
+  and Ctrl+Space selects or clears it. In a list with no mark, such as a folder that just opened, the
   item that gets the focus becomes the mark (Wine `set_main_item`).
 - A right-click on the empty part of the list, or Shift+F10 with nothing
   selected, opens the folder's menu: View, Refresh, Paste, Paste Shortcut,

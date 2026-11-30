@@ -40,6 +40,12 @@ const KEPT_ON_RESET = {
   "cheat-fly-pos": "A game's own page keeps it. Games stay.",
   "astro-xp.scummvm.${game.id}.iso.v1":
     "Describes a game file that the browser keeps. Games stay.",
+  "insidethefirewall.settings": "A game's own settings. Games stay.",
+  "insidethefirewall.best": "A game's own best time. Games stay.",
+  "astro-xp.revcdos.download-complete.v1":
+    "Describes a game download that the browser keeps. Games stay.",
+  "astro-xp.revcdos.download-source.v1":
+    "Describes a game download that the browser keeps. Games stay.",
 };
 
 // The helpers that take the key as a parameter. Their callers are
@@ -49,30 +55,56 @@ const KEY_PARAMETERS = [
   "site/js/main.js key",
 ];
 
+// The scripts in site/: each .js file, and the inline scripts of each .html
+// file. Vendor code is not ours and writes no storage.
 const siteScripts = (dir = SITE) =>
   readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory())
       return name === "vendor" ? [] : siteScripts(path);
-    return name.endsWith(".js") ? [path] : [];
+    const source = () => readFileSync(path, "utf8");
+    const file = path.slice(SITE.length - "site".length);
+    if (name.endsWith(".js")) return [{ name: file, source: source() }];
+    if (!name.endsWith(".html")) return [];
+    return [
+      ...source().matchAll(
+        /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g,
+      ),
+    ].map(([, inline], index) => ({
+      name: `${file} script ${index + 1}`,
+      source: inline,
+    }));
   });
 
-const stringConstants = (source) =>
-  new Map(
-    [
-      ...source.matchAll(
-        /\b(?:const|let|var)\s+([\w$]+)\s*=\s*(["'`])([^"'`]*)\2/g,
-      ),
-    ].map(([, name, , value]) => [name, value]),
-  );
+// The string constants of a script. A name that a script sets to two
+// different strings, such as a short name in minified code, is not a
+// constant: a write that uses it is a key parameter.
+const stringConstants = (source) => {
+  const constants = new Map();
+  for (const [, name, , value] of source.matchAll(
+    /\b(?:const|let|var)\s+([\w$]+)\s*=\s*(["'`])([^"'`]*)\2/g,
+  ))
+    constants.set(
+      name,
+      constants.has(name) && constants.get(name) !== value ? undefined : value,
+    );
+  return constants;
+};
 
 // Each key that code in site/ writes to localStorage. A key is a string,
-// or a constant of the same file, or a constant of a shared shell script.
+// or a constant of the same script, or a constant of a shared shell script.
+// Any .setItem( call counts, also through another name of the storage or
+// with ?., such as `store?.setItem(KEY, value)`. A sessionStorage key is
+// gone when the tab closes, so Reset has no part in it.
+const keyArguments = (source) =>
+  [
+    ...source.matchAll(
+      /(?:(?<!sessionStorage\??)\??\.\s*setItem|\bwriteJsonStorage|\bwriteJson|\bsetStartupFlag)\s*\(\s*([^,]+?)\s*,/g,
+    ),
+  ].map(([, argument]) => argument);
+
 const writtenStorageKeys = () => {
-  const files = siteScripts().map((path) => ({
-    name: path.slice(SITE.length - "site".length),
-    source: readFileSync(path, "utf8"),
-  }));
+  const files = siteScripts();
   const shared = new Map(
     files
       .filter(({ name }) => name.startsWith("site/js/"))
@@ -82,12 +114,12 @@ const writtenStorageKeys = () => {
   const parameters = new Set();
   for (const { name, source } of files) {
     const local = stringConstants(source);
-    for (const [, argument] of source.matchAll(
-      /(?:\b(?:localStorage|storage)\s*\.\s*setItem|\bwriteJsonStorage|\bwriteJson|\bsetStartupFlag)\s*\(\s*([^,]+?)\s*,/g,
-    )) {
+    for (const argument of keyArguments(source)) {
       const literal = argument.match(/^(["'`])([^"'`]*)\1$/)?.[2];
       const constant = argument.split(".").at(-1);
-      const key = literal ?? local.get(constant) ?? shared.get(constant);
+      const key =
+        literal ??
+        (local.has(constant) ? local.get(constant) : shared.get(constant));
       if (key === undefined) parameters.add(`${name} ${argument}`);
       else keys.add(key);
     }
@@ -128,6 +160,24 @@ const storedEntries = (s) =>
       return [key, s.window.localStorage.getItem(key)];
     }),
   );
+
+test("the storage scan sees each way that a script writes a key", () => {
+  expect(
+    keyArguments(`
+      const zzStore = globalThis.localStorage;
+      zzStore?.setItem("zzOptKey", "1");
+      this.storage?.setItem($r, JSON.stringify(best));
+      localStorage . setItem(KEY, value);
+      writeJsonStorage(OTHER_KEY, {});
+      sessionStorage.setItem("zzTabKey", "1");
+      environment.sessionStorage?.setItem("zzTabKey", "1");
+    `),
+  ).toEqual(['"zzOptKey"', "$r", "KEY", "OTHER_KEY"]);
+  expect(
+    stringConstants('var Ur="a",e="b";var $r="c";var e="d";').get("$r"),
+  ).toBe("c");
+  expect(stringConstants('var e="b";var e="d";').get("e")).toBeUndefined();
+});
 
 test("Reset deletes every key that site/ writes, except the ones kept for a reason", async () => {
   const { keys, parameters } = writtenStorageKeys();
