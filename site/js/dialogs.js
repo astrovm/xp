@@ -1076,7 +1076,7 @@
         event.preventDefault();
         event.stopPropagation();
         finish(true);
-        swallowPressRelease();
+        swallowPressRelease(event);
       };
       window.addEventListener("keydown", onKey, true);
       window.addEventListener("pointermove", onPointerMove, true);
@@ -2854,16 +2854,41 @@
       },
     });
 
-  // Ends a system-menu Move or Size press without clicking the control
-  // under the pointer (Wine dlls/win32u/defwnd.c). Swallows the release
-  // and click that follow that pointerdown, once, in the capture phase.
-  const swallowPressRelease = () => {
+  // Ends a system-menu Move or Size press without clicking or opening a
+  // context menu on the control under the pointer (Wine dlls/win32u/defwnd.c).
+  // Swallows the release, click, auxclick, and contextmenu that follow that
+  // pointerdown, once, in the capture phase, and clears on cancel, blur, or
+  // the next press.
+  const swallowPressRelease = (downEvent) => {
     let released = false;
-    const types = ["mousedown", "pointerup", "mouseup", "click"];
-    const clear = () =>
-      types.forEach((type) => window.removeEventListener(type, stop, true));
+    let timer = null;
+    const swallowTypes = ["mousedown", "pointerup", "mouseup", "click"];
+    if (downEvent && downEvent.button !== 0) swallowTypes.push("auxclick");
+    if (
+      downEvent?.button === 2 ||
+      (downEvent?.button === 0 && downEvent?.ctrlKey)
+    ) {
+      swallowTypes.push("contextmenu");
+    }
+    const cancelTypes = ["pointercancel", "pointerdown"];
+    const clear = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      swallowTypes.forEach((type) =>
+        window.removeEventListener(type, stop, true),
+      );
+      cancelTypes.forEach((type) =>
+        window.removeEventListener(type, clear, true),
+      );
+      window.removeEventListener("blur", clear);
+    };
+    const scheduleClear = () => {
+      if (timer === null) timer = setTimeout(clear, 0);
+    };
     const stop = (event) => {
-      if (event.type === "click" && !released) {
+      if ((event.type === "click" || event.type === "auxclick") && !released) {
         clear();
         return;
       }
@@ -2871,11 +2896,14 @@
       event.stopPropagation();
       if (event.type === "pointerup" || event.type === "mouseup") {
         released = true;
-        setTimeout(clear, 0);
+        scheduleClear();
+      } else if (event.type === "click") {
+        clear();
       }
-      if (event.type === "click") clear();
     };
-    types.forEach((type) => window.addEventListener(type, stop, true));
+    swallowTypes.forEach((type) => window.addEventListener(type, stop, true));
+    cancelTypes.forEach((type) => window.addEventListener(type, clear, true));
+    window.addEventListener("blur", clear);
   };
 
   return {

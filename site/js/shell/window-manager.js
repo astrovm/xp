@@ -2292,9 +2292,9 @@ const startMoveSizeMode = (win, mode) => {
   let lastPointer = null;
 
   const finish = (commit) => {
-    document.removeEventListener("keydown", onKey, true);
-    document.removeEventListener("pointermove", onPointerMove, true);
-    document.removeEventListener("pointerdown", onPointerDown, true);
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("pointermove", onPointerMove, true);
+    window.removeEventListener("pointerdown", onPointerDown, true);
     el.classList.remove(`${mode}-mode`);
     if (!commit) {
       Object.assign(el.style, original);
@@ -2363,12 +2363,12 @@ const startMoveSizeMode = (win, mode) => {
     e.preventDefault();
     e.stopPropagation();
     finish(true);
-    XPDialogs.swallowPressRelease();
+    XPDialogs.swallowPressRelease(e);
   };
 
-  document.addEventListener("keydown", onKey, true);
-  document.addEventListener("pointermove", onPointerMove, true);
-  document.addEventListener("pointerdown", onPointerDown, true);
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("pointermove", onPointerMove, true);
+  window.addEventListener("pointerdown", onPointerDown, true);
 };
 
 const runSystemMenuCommand = (win, command) => {

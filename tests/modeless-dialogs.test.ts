@@ -1688,3 +1688,112 @@ test("the active-window fallback keeps keys on a disabled window's sheet", async
   await settle();
   expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
 });
+
+// Ending window Move by clicking a disabled window must not raise its sheet
+// or stick pointerHeld, and cancelled/blurred or right-click Move endings must
+// clean up without firing a context menu or swallowing the next real click.
+test("Move/Size teardown handles disabled windows, pointercancel, blur, and right-click", async () => {
+  const s = await login(await loadShell());
+  const dispatchPointer = (el, type, extra = {}) => {
+    const Ctor = type.startsWith("pointer")
+      ? s.window.PointerEvent
+      : s.window.MouseEvent;
+    return el.dispatchEvent(
+      new Ctor(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        pointerId: 1,
+        clientX: 50,
+        clientY: 50,
+        ...extra,
+      }),
+    );
+  };
+  const userClick = (el) => {
+    for (const type of [
+      "pointerdown",
+      "mousedown",
+      "pointerup",
+      "mouseup",
+      "click",
+    ])
+      dispatchPointer(el, type);
+  };
+
+  // 1. Clicking a disabled window while Notepad is in Move mode keeps Notepad
+  // active and above the disabled window's sheet.
+  const folder = await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s);
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  editor.focus();
+  await settle();
+  const notepadZBefore = Number(notepad.style.zIndex);
+  key(s, editor, " ", { altKey: true, code: "Space" });
+  await settle();
+  s.document.querySelector('#window-system-menu [data-command="move"]').click();
+  await settle();
+  userClick(folder);
+  await settle();
+  expect(notepad.classList.contains("active")).toBeTrue();
+  expect(Number(folderOptions.style.zIndex)).toBeLessThan(notepadZBefore + 1);
+  expect(folderOptions.classList.contains("active")).toBeFalse();
+
+  // 2. Right-click ending Move mode on the desktop must not open the desktop
+  // context menu or fire auxclick.
+  key(s, editor, " ", { altKey: true, code: "Space" });
+  await settle();
+  s.document.querySelector('#window-system-menu [data-command="move"]').click();
+  await settle();
+  const desktop = s.document.getElementById("desktop-icons");
+  let auxClicked = false;
+  const onAux = () => {
+    auxClicked = true;
+  };
+  desktop.addEventListener("auxclick", onAux);
+  dispatchPointer(desktop, "pointerdown", { button: 2 });
+  dispatchPointer(desktop, "mousedown", { button: 2 });
+  dispatchPointer(desktop, "pointerup", { button: 2 });
+  dispatchPointer(desktop, "mouseup", { button: 2 });
+  dispatchPointer(desktop, "auxclick", { button: 2 });
+  dispatchPointer(desktop, "contextmenu", { button: 2 });
+  desktop.removeEventListener("auxclick", onAux);
+  await settle();
+  expect(auxClicked).toBeFalse();
+  expect(s.document.getElementById("desktop-context-menu").hidden).toBeTrue();
+
+  // 3. pointercancel during Move-ending press must clean up swallowPressRelease
+  // so the very next real click on Cancel closes Folder Options.
+  const cancel = [...folderOptions.querySelectorAll("button")].find((b) =>
+    /cancel/i.test(b.textContent),
+  );
+  cancel.focus();
+  await settle();
+  key(s, cancel, " ", { altKey: true, code: "Space" });
+  await settle();
+  key(s, s.document.activeElement, "m");
+  await settle();
+  dispatchPointer(cancel, "pointerdown");
+  dispatchPointer(cancel, "pointercancel");
+  await settle();
+  userClick(cancel);
+  await settle();
+  expect(folderOptions.isConnected).toBeFalse();
+
+  // 4. Window blur during Move-ending press must also clean up.
+  const folderOptions2 = await openFolderOptions(s);
+  const cancel2 = [...folderOptions2.querySelectorAll("button")].find((b) =>
+    /cancel/i.test(b.textContent),
+  );
+  key(s, s.document.activeElement, " ", { altKey: true, code: "Space" });
+  await settle();
+  key(s, s.document.activeElement, "m");
+  await settle();
+  dispatchPointer(cancel2, "pointerdown");
+  s.window.dispatchEvent(new s.window.Event("blur"));
+  await settle();
+  userClick(cancel2);
+  await settle();
+  expect(folderOptions2.isConnected).toBeFalse();
+});
