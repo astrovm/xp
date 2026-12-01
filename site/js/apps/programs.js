@@ -370,12 +370,17 @@ const systemApplicationContext = () => ({
 // shortcut's own folder, as the first folder of its history. An open window
 // navigates to the folder. options.folders shows the Folders bar, and
 // options.selectId selects that item in the folder. options.opened gets
-// the window when a new one opens.
+// the window when a new one opens. A window that its Folder Options
+// disables takes no input, so it keeps its folder and only comes up with
+// its sheet. XP opens a new window there (CShellBrowser_CreateInstance in
+// ReactOS's browseui/desktopipc.cpp), but this shell has one Explorer
+// window.
 const openSystemWindow = (shortcutId, options = {}) => {
   const existing = openWindows.get(shortcutId);
   if (existing) {
     restoreWindow(shortcutId);
     focusWindow(shortcutId);
+    if (existing.disabledBy) return existing;
     if (options.folderId) navigateExplorer(existing, options.folderId);
     showExplorerOptions(existing, options);
     return existing;

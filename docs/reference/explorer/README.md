@@ -55,10 +55,18 @@ position and size. It builds on the shared window and dialog pass.
   it: the window is disabled while the sheet is open, and other windows
   stay usable. Each window gets its own sheet. The sheet hides while its
   window is minimized and closes with it. The Control Panel icon opens one
-  sheet with no owner window. This follows ReactOS
+  sheet with no owner window, and it has no taskbar button, like the
+  hidden stub window of `Options_RunDLL`. This follows ReactOS
   (`CShellBrowser::DoFolderOptions` in `browseui/shellbrowser.cpp`, and
   `Options_RunDLL` in `shell32/dialogs/folder_options.cpp`). It is not
   checked on XP.
+- A disabled window gets no keys, presses, wheel, pointer moves or drops,
+  and its title bar stays inactive. The keys go to its sheet, also when
+  the window shows again, and a closing dialog never gives them to it
+  (Wine `can_activate_window`). Opening its folder from elsewhere, such
+  as **Run**, only shows the window. **Show the Desktop** and
+  **Minimize All** leave it and its sheet, and the desktop gets the keys
+  (ReactOS `CanBeMinimized` in `explorer/traywnd.cpp`).
 - The arrow keys, Home and End move the selection in every view. Shift
   with a key or a click selects the range from the selection mark, the
   item last selected without Shift: by order in List and Details, and by

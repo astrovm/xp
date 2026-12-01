@@ -6,6 +6,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 
 afterEach(cleanupShells);
@@ -129,32 +130,35 @@ test("Run and Create New Task give their Open boxes different ids", async () => 
 
 // Like XP's owned windows, a modeless dialog of a program, such as the
 // Statistics Box of Calculator, comes up with its window.
-test("a program's modeless dialog comes up with its window", async () => {
-  const s = await login(
+// A shell with the scientific Calculator, which has the Statistics Box.
+const loadScientificShell = async () =>
+  login(
     await loadShell({
       initialStorage: {
         calculatorSettings: JSON.stringify({ view: "scientific" }),
       },
     }),
   );
+// Opens Calculator and its Statistics Box (Ctrl+S). It returns the window
+// and the overlay of the dialog.
+const openStatistics = async (s) => {
   s.window.history.replaceState(null, "", "#calculator");
   s.window.dispatchEvent(new s.window.HashChangeEvent("hashchange"));
   await settle();
   const calculator = s.document.querySelector(
     '.xp-window[data-game="__calculator"]',
   );
-  calculator.dispatchEvent(
-    new s.window.KeyboardEvent("keydown", {
-      key: "s",
-      ctrlKey: true,
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
+  key(s, calculator, "s", { ctrlKey: true });
   await settle();
   const statistics = s.document.querySelector(
     '.xp-dialog-modeless[data-owner="__calculator"]',
   );
+  return { calculator, statistics };
+};
+
+test("a program's modeless dialog comes up with its window", async () => {
+  const s = await loadScientificShell();
+  const { calculator, statistics } = await openStatistics(s);
   expect(!!statistics).toBeTrue();
   const notepad = await openNotepad(s);
   expect(layer(notepad)).toBeGreaterThan(layer(statistics));
@@ -596,27 +600,34 @@ test("Folder Options from Tools belongs to its window and disables only it, like
 // Desktop leaves no window, so the desktop gets them, and Escape does not
 // reach the hidden dialog.
 test("an active dialog that hides with its window gives the keys away, like XP", async () => {
-  const s = await login(await loadShell());
-  // My Documents opens before Notepad, so Show the Desktop hides Folder
-  // Options after every window is minimized.
-  const folder = await openMyDocuments(s);
+  const s = await loadScientificShell();
+  // Calculator opens before Notepad, so Show the Desktop hides the
+  // Statistics Box after every window is minimized.
+  const { calculator, statistics } = await openStatistics(s);
   const notepad = await openNotepad(s);
-  await press(s, folder.querySelector(".title-bar"));
-  const folderOptions = await openFolderOptions(s);
-  await press(s, folderOptions.querySelector(".title-bar"));
-  expect(folderOptions.classList.contains("active")).toBeTrue();
+  const box = statistics.querySelector(".xp-dialog");
+  await press(s, box.querySelector(".title-bar"));
+  expect(box.classList.contains("active")).toBeTrue();
   await showDesktop(s);
   const icons = s.document.getElementById("desktop-icons");
-  expect(overlayOf(folderOptions).hidden).toBeTrue();
+  expect(statistics.hidden).toBeTrue();
   expect(s.document.activeElement === icons).toBeTrue();
   expect(notepad.classList.contains("active")).toBeFalse();
-  expect(folderOptions.classList.contains("active")).toBeFalse();
+  expect(box.classList.contains("active")).toBeFalse();
   key(s, icons, "Escape");
   await settle();
-  expect(folderOptions.isConnected).toBeTrue();
+  expect(box.isConnected).toBeTrue();
   await showDesktop(s);
-  expect(overlayOf(folderOptions).hidden).toBeFalse();
-  expect(folder.style.display === "none").toBeFalse();
+  expect(statistics.hidden).toBeFalse();
+  expect(calculator.style.display === "none").toBeFalse();
+  // The taskbar button of Folder Options' window minimizes it too, and
+  // the active sheet gives the keys away.
+  const folder = await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s, folder);
+  await press(s, taskButton(s, "__my-documents"));
+  expect(overlayOf(folderOptions).hidden).toBeTrue();
+  expect(folderOptions.contains(s.document.activeElement)).toBeFalse();
+  expect(folderOptions.classList.contains("active")).toBeFalse();
 });
 
 // Like XP, Folder Options from the Control Panel icon is a sheet with no
@@ -763,6 +774,374 @@ test("modal dialogs keep their own places in the z-order, like XP", async () => 
   );
   expect(errorItem.place[0]).toBe(1);
   expect(notepad.isConnected).toBeTrue();
+});
+
+// Like XP, Alt+Space opens the system menu of the dialog that has the
+// keys, with Move and Close, never the menu of its owner window. Escape
+// closes the menu, and the keys go back. Move moves the dialog with the
+// arrow keys and the pointer, Enter or a press keeps the place, and Escape
+// puts it back. Close closes the dialog.
+test("Alt+Space opens the system menu of the dialog, like XP", async () => {
+  const s = await loadScientificShell();
+  // The page throws no error.
+  const errors = [];
+  s.window.addEventListener("error", (event) => errors.push(event.message));
+  const windowMenu = s.document.getElementById("window-system-menu");
+  const notepad = await openNotepad(s);
+  const folder = await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s);
+  const overlay = overlayOf(folderOptions);
+  // The screen is 600 by 400 px, and the dialog is 200 by 150 px.
+  let screen = [600, 400];
+  Object.defineProperty(overlay, "clientWidth", { get: () => screen[0] });
+  Object.defineProperty(overlay, "clientHeight", { get: () => screen[1] });
+  Object.defineProperty(folderOptions, "offsetWidth", { value: 200 });
+  Object.defineProperty(folderOptions, "offsetHeight", { value: 150 });
+  // A browser places the dialog where its style says.
+  folderOptions.getBoundingClientRect = () =>
+    new s.window.DOMRect(
+      parseFloat(folderOptions.style.left) || 0,
+      parseFloat(folderOptions.style.top) || 0,
+    );
+  const keys = s.document.activeElement;
+  const typed = async (name, init = {}) => {
+    key(s, s.document.activeElement, name, init);
+    await settle();
+  };
+  const altSpace = () => typed(" ", { altKey: true, code: "Space" });
+  const menu = () => folderOptions.querySelector(".dlg-system-menu");
+  const focused = () => s.document.activeElement.dataset.command;
+  const place = () => [folderOptions.style.left, folderOptions.style.top];
+  await altSpace();
+  expect(windowMenu.hidden).toBeTrue();
+  expect(
+    [...menu().querySelectorAll('[role="menuitem"]')].map(
+      (item) => item.dataset.command,
+    ),
+  ).toEqual(["move", "close"]);
+  expect(focused()).toBe("move");
+  await typed("ArrowDown");
+  expect(focused()).toBe("close");
+  menu()
+    .querySelector('[data-command="move"]')
+    .dispatchEvent(new s.window.PointerEvent("pointerenter"));
+  expect(focused()).toBe("move");
+  await typed("Escape");
+  expect(menu() === null).toBeTrue();
+  expect(folderOptions.isConnected).toBeTrue();
+  expect(s.document.activeElement === keys).toBeTrue();
+  // Option+Space on a Mac types a no-break space, and a screen keyboard
+  // sends no key code. Both open the menu too.
+  for (const init of [
+    { key: "\u00a0", code: "Space" },
+    { key: " ", code: "" },
+  ]) {
+    await typed(init.key, { altKey: true, code: init.code });
+    expect(menu() === null).toBeFalse();
+    await typed("Escape");
+  }
+  // Move, then Escape, puts the dialog back. The arrow keys move it by
+  // 8 px, inside the screen, and other keys do nothing.
+  await altSpace();
+  await typed("Enter");
+  expect(menu() === null).toBeTrue();
+  for (const name of ["ArrowRight", "ArrowRight", "ArrowDown", "ArrowDown"])
+    await typed(name);
+  expect(place()).toEqual(["16px", "16px"]);
+  await typed("ArrowLeft");
+  await typed("ArrowUp");
+  expect(place()).toEqual(["8px", "8px"]);
+  for (const name of ["ArrowLeft", "ArrowLeft", "ArrowUp", "ArrowUp"])
+    await typed(name);
+  expect(place()).toEqual(["0px", "0px"]);
+  await typed("ArrowRight");
+  await typed("ArrowDown");
+  expect(place()).toEqual(["8px", "8px"]);
+  const other = key(s, s.document.activeElement, "x");
+  expect(other.defaultPrevented).toBeTrue();
+  await typed("Escape");
+  expect(folderOptions.isConnected).toBeTrue();
+  expect(folderOptions.style.left).toBe("");
+  // M chooses Move. Enter keeps the place, and the arrow keys then move
+  // nothing.
+  await altSpace();
+  await typed("m");
+  expect(menu() === null).toBeTrue();
+  await typed("ArrowRight");
+  await typed("Enter");
+  await typed("ArrowRight");
+  expect(folderOptions.style.left).toBe("8px");
+  // The pointer moves it too, inside the screen. A press keeps the place,
+  // and it does nothing else: Notepad does not come up.
+  await altSpace();
+  await typed("m");
+  const pointer = (type, x, y, target = s.document) => {
+    const event = new s.window.PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+  pointer("pointermove", 10, 10);
+  pointer("pointermove", 30, 20);
+  expect(place()).toEqual(["28px", "10px"]);
+  pointer("pointermove", 2000, 2000);
+  expect(place()).toEqual(["400px", "250px"]);
+  const ending = pointer(
+    "pointerdown",
+    0,
+    0,
+    notepad.querySelector(".title-bar"),
+  );
+  await settle();
+  expect(ending.defaultPrevented).toBeTrue();
+  expect(notepad.classList.contains("active")).toBeFalse();
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  pointer("pointermove", 90, 90);
+  expect(place()).toEqual(["400px", "250px"]);
+  // On a screen smaller than the dialog, it stays at the top left.
+  screen = [100, 100];
+  await altSpace();
+  await typed("m");
+  await typed("ArrowRight");
+  expect(place()).toEqual(["0px", "0px"]);
+  await typed("Enter");
+  screen = [600, 400];
+  // A click on Move closes the menu too.
+  await altSpace();
+  await click(menu().querySelector('[data-command="move"]'));
+  expect(menu() === null).toBeTrue();
+  await typed("Escape");
+  // A press on another window closes the menu, and the keys stay there.
+  await altSpace();
+  await press(s, notepad.querySelector(".title-bar"));
+  expect(menu() === null).toBeTrue();
+  expect(notepad.contains(s.document.activeElement)).toBeTrue();
+  expect(layer(notepad) > layer(overlay)).toBeTrue();
+  // Close closes the dialog, and its window gets the keys.
+  await press(s, folderOptions.querySelector(".title-bar"));
+  await altSpace();
+  await click(menu().querySelector('[data-command="close"]'));
+  expect(folderOptions.isConnected).toBeFalse();
+  expect(folder.contains(s.document.activeElement)).toBeTrue();
+  // A modal dialog keeps the keys: Escape closes only its menu, and C
+  // chooses Close.
+  await click(notepad.querySelector('[data-command="about"]'));
+  const about = lastDialog(s);
+  await altSpace();
+  expect(!!about.querySelector(".dlg-system-menu")).toBeTrue();
+  await typed("Escape");
+  expect(about.isConnected).toBeTrue();
+  await altSpace();
+  await typed("c");
+  expect(about.isConnected).toBeFalse();
+  // Calculator's Statistics Box opens its own menu, not Calculator's.
+  const { statistics } = await openStatistics(s);
+  statistics.querySelector(".calculator-statistics").focus();
+  await settle();
+  await altSpace();
+  expect(windowMenu.hidden).toBeTrue();
+  expect(!!statistics.querySelector(".dlg-system-menu")).toBeTrue();
+  expect(errors).toEqual([]);
+});
+
+// XP's Yes and No message box has a gray Close in its system menu, like
+// its close button. C and the arrow keys skip it, and the question stays.
+test("a Yes and No question has a gray Close in its system menu, like XP", async () => {
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
+  // The page throws no error.
+  const errors = [];
+  s.window.addEventListener("error", (event) => errors.push(event.message));
+  const fs = s.window.VirtualFS;
+  const note = fs.createFile(fs.MY_DOCUMENTS, "notes.txt", { content: "" });
+  const folder = await openMyDocuments(s);
+  folder
+    .querySelector(`.explorer-item[data-node-id="${note.id}"]`)
+    .dispatchEvent(new s.window.MouseEvent("contextmenu", { bubbles: true }));
+  await click(
+    folder.querySelector('.explorer-context-menu [data-command="rename"]'),
+  );
+  const input = folder.querySelector(".explorer-rename");
+  input.value = "notes.doc";
+  key(s, input, "Enter");
+  await settle();
+  const question = lastDialog(s);
+  expect(question.textContent).toContain("Are you sure you want to change it?");
+  const typed = async (name, init = {}) => {
+    key(s, s.document.activeElement, name, init);
+    await settle();
+  };
+  await typed(" ", { altKey: true, code: "Space" });
+  const menu = question.querySelector(".dlg-system-menu");
+  expect(menu.querySelector('[data-command="close"]').disabled).toBeTrue();
+  await typed("ArrowDown");
+  expect(s.document.activeElement.dataset.command).toBe("move");
+  await typed("c");
+  expect(question.isConnected).toBeTrue();
+  expect(menu.isConnected).toBeTrue();
+  await typed("Escape");
+  expect(menu.isConnected).toBeFalse();
+  await click(question.querySelector('[data-action="no"]'));
+  expect(fs.getNode(note.id).name).toBe("notes.txt");
+  expect(errors).toEqual([]);
+});
+
+// Like XP, a window that its Folder Options disables cannot take the keys
+// (can_activate_window). When it shows again after a minimize, with the
+// window animations on, the sheet gets them, and the keys do nothing in
+// the window.
+test("a disabled window that shows again gives the keys to its sheet, like XP", async () => {
+  const s = await login(await loadShell({ windowAnimations: true }));
+  const folder = await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s);
+  const selected = () =>
+    [...folder.querySelectorAll(".explorer-item.selected")].length;
+  const before = selected();
+  await press(s, taskButton(s, "__my-documents"));
+  await s.advanceTime(1000);
+  await settle();
+  expect(folder.style.display).toBe("none");
+  await press(s, taskButton(s, "__my-documents"));
+  await s.advanceTime(1000);
+  await settle();
+  expect(folder.style.display === "none").toBeFalse();
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  expect(folder.classList.contains("active")).toBeFalse();
+  key(s, s.document.activeElement, "End");
+  await settle();
+  expect(selected()).toBe(before);
+});
+
+// Like XP (activate_other_window skips a disabled window), a dialog that
+// closes gives no keys to a control of a disabled window. The walk reaches
+// its sheet above it.
+test("a closing dialog gives no keys to a disabled window, like XP", async () => {
+  const s = await login(await loadShell());
+  const folder = await openMyDocuments(s);
+  await press(s, folder.querySelector(".explorer-item"));
+  const properties = await openProperties(s);
+  await press(s, folder.querySelector(".title-bar"));
+  const folderOptions = await openFolderOptions(s);
+  await press(s, properties.querySelector(".title-bar"));
+  await press(s, properties.querySelector('[data-action="cancel"]'));
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  expect(folderOptions.classList.contains("active")).toBeTrue();
+  expect(folder.classList.contains("active")).toBeFalse();
+});
+
+// A disabled window takes no input, so a folder that opens from outside,
+// from Run or from Explorer's command line, does not change it. Its sheet
+// comes up. XP opens a new window there (ReactOS's desktopipc.cpp), but
+// this shell has one Explorer window.
+test("a folder opened from outside does not change a disabled window", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const pictures = fs.getPath(fs.MY_PICTURES);
+  const folder = await openMyDocuments(s);
+  const title = () => folder.querySelector(".title-text").textContent;
+  const folderOptions = await openFolderOptions(s);
+  for (const command of [pictures, `explorer "${pictures}"`]) {
+    await runFromStart(s, command);
+    expect(title()).toBe("My Documents");
+    expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+  }
+  await press(s, folderOptions.querySelector('[data-action="cancel"]'));
+  await runFromStart(s, pictures);
+  expect(title()).toBe("My Pictures");
+});
+
+// Like XP, a press on a disabled window leaves it inactive: its sheet is
+// the active window and keeps the keys. The window does not minimize.
+test("a press on a disabled window leaves it inactive, like XP", async () => {
+  const s = await login(await loadShell());
+  const folder = await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s);
+  for (const part of [".explorer-items", ".title-bar", ".minimize-btn"]) {
+    await press(s, folder.querySelector(part));
+    expect(folder.classList.contains("active")).toBeFalse();
+    expect(folderOptions.classList.contains("active")).toBeTrue();
+    expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
+    expect(folder.style.display === "none").toBeFalse();
+  }
+});
+
+// Like ReactOS (CanBeMinimized in traywnd.cpp needs IsWindowEnabled),
+// Show the Desktop and Minimize All leave a disabled window and its sheet.
+// The other windows minimize, and come back with Show the Desktop. The
+// desktop gets the keys, and a press on the sheet gives them back.
+test("Show the Desktop and Minimize All leave a disabled window, like ReactOS", async () => {
+  const s = await login(await loadShell());
+  const notepad = await openNotepad(s);
+  const folder = await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s);
+  const shown = (element) => element.style.display !== "none";
+  const sheetHasKeys = () => folderOptions.contains(s.document.activeElement);
+  await showDesktop(s);
+  expect(shown(notepad)).toBeFalse();
+  expect(shown(folder)).toBeTrue();
+  expect(overlayOf(folderOptions).hidden).toBeFalse();
+  expect(sheetHasKeys()).toBeFalse();
+  await showDesktop(s);
+  expect(shown(notepad)).toBeTrue();
+  await press(s, folderOptions.querySelector(".title-bar"));
+  expect(sheetHasKeys()).toBeTrue();
+  s.window.history.replaceState(null, "", "#");
+  s.window.dispatchEvent(new s.window.HashChangeEvent("hashchange"));
+  await settle();
+  expect(shown(notepad)).toBeFalse();
+  expect(shown(folder)).toBeTrue();
+  expect(overlayOf(folderOptions).hidden).toBeFalse();
+  expect(sheetHasKeys()).toBeFalse();
+  await press(s, folderOptions.querySelector(".title-bar"));
+  expect(sheetHasKeys()).toBeTrue();
+});
+
+// Like XP, a disabled window gets no mouse input: the wheel and the
+// pointer do nothing there, and a drop finds no target (WindowFromPoint
+// skips a disabled window), so a file from the computer is not added.
+test("a disabled window gets no wheel, pointer moves or drops, like XP", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const folder = await openMyDocuments(s);
+  await openFolderOptions(s);
+  const list = folder.querySelector(".explorer-items");
+  const reached = [];
+  const types = [
+    "pointerover",
+    "pointerenter",
+    "pointermove",
+    "mouseover",
+    "mouseenter",
+    "mousemove",
+    "wheel",
+    "dragenter",
+    "dragover",
+    "drop",
+  ];
+  types.forEach((type) =>
+    list.addEventListener(type, () => reached.push(type)),
+  );
+  const transfer = {
+    types: ["Files"],
+    files: [new s.window.File(["x"], "dropped.txt", { type: "text/plain" })],
+    items: [],
+    getData: () => "",
+    dropEffect: "copy",
+  };
+  const events = types.map((type) => {
+    const event = new s.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: transfer });
+    list.dispatchEvent(event);
+    return event;
+  });
+  await settle();
+  expect(reached).toEqual([]);
+  expect(events.every((event) => event.defaultPrevented)).toBeTrue();
+  expect(transfer.dropEffect).toBe("none");
+  expect(fs.findChild(fs.MY_DOCUMENTS, "dropped.txt")).toBeFalsy();
 });
 
 // Like XP, the keys of a dialog or a window that goes away go to the next
@@ -981,32 +1360,11 @@ test("an open Run leaves the card games their keys, but a modal dialog does not"
   }
 });
 
-const openStatistics = async () => {
-  const s = await login(
-    await loadShell({
-      initialStorage: {
-        calculatorSettings: JSON.stringify({ view: "scientific" }),
-      },
-    }),
-  );
-  s.window.history.replaceState(null, "", "#calculator");
-  s.window.dispatchEvent(new s.window.HashChangeEvent("hashchange"));
-  await settle();
-  const calculator = s.document.querySelector(
-    '.xp-window[data-game="__calculator"]',
-  );
-  key(s, calculator, "s", { ctrlKey: true });
-  await settle();
-  const statistics = s.document.querySelector(
-    '.xp-dialog-modeless[data-owner="__calculator"]',
-  );
-  return { s, calculator, statistics };
-};
-
 // Like XP, Calculator is active again when its Statistics Box gives the
 // keys back, with RET or when the box closes.
 test("a window is active again when its dialog gives the keys back", async () => {
-  const { s, calculator, statistics } = await openStatistics();
+  const s = await loadScientificShell();
+  const { calculator, statistics } = await openStatistics(s);
   const list = () => statistics.querySelector(".calculator-statistics");
   list().focus();
   await settle();
@@ -1028,7 +1386,8 @@ test("a window is active again when its dialog gives the keys back", async () =>
 // Like XP, the Statistics Box hides while Calculator is minimized, and
 // shows again when Calculator is restored.
 test("a window's dialog hides while the window is minimized", async () => {
-  const { s, calculator, statistics } = await openStatistics();
+  const s = await loadScientificShell();
+  const { calculator, statistics } = await openStatistics(s);
   statistics.querySelector(".calculator-statistics").focus();
   await settle();
   calculator.querySelector(".minimize-btn").click();
@@ -1095,7 +1454,8 @@ test("the window layers stay below the topmost windows", async () => {
 // Like XP, a dialog that hides with its minimized window is not the next
 // item in z-order.
 test("a closing dialog does not give the keys to a hidden dialog", async () => {
-  const { s, calculator, statistics } = await openStatistics();
+  const s = await loadScientificShell();
+  const { calculator, statistics } = await openStatistics(s);
   statistics.querySelector(".calculator-statistics").focus();
   await settle();
   calculator.querySelector(".minimize-btn").click();

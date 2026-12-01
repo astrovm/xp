@@ -6,7 +6,7 @@ const WINDOW_CHROME_HEIGHT = 53; // title bar + command bar
 const MIN_WINDOW_WIDTH = 340;
 const MIN_WINDOW_HEIGHT = 240;
 const RESIZE_DIRECTIONS = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
-const MOVE_SIZE_STEP = 8;
+const MOVE_SIZE_STEP = XPDialogs.MOVE_STEP;
 // Show the palette fade and one complete progress pass unless the user skips.
 const BOOT_MINIMUM_DURATION_MS = 2000 + 1800;
 const WELCOME_DURATION_MS = 1200;

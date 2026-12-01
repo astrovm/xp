@@ -1656,6 +1656,13 @@ html:not([data-xp-appearance="classic"]) .dlg-file-folder:hover {
   color: var(--sys-highlight-text, #fff);
 }
 
+/* A dialog's system menu opens below the left end of its title bar. */
+.dlg-system-menu {
+  top: 26px;
+  left: 3px;
+  z-index: 10;
+}
+
 .dlg-file-views-menu {
   top: 26px;
   left: 445px;

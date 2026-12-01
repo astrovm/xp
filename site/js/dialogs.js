@@ -345,6 +345,8 @@
   // ---- Dialog stack and shared keyboard handling ----
 
   const BASE_Z_INDEX = 9000;
+  // The step of the arrow keys in the Move and Size commands, like XP.
+  const MOVE_STEP = 8;
   const dialogStack = [];
 
   const FOCUSABLE = [
@@ -915,6 +917,14 @@
             e.key === "Meta")
         )
           return;
+        // Alt+Space opens the dialog's own system menu, like XP, never the
+        // menu of its owner window. A dialog with no close button has no
+        // system menu.
+        if (isAccessKeyPress(e) && (e.key === " " || e.code === "Space")) {
+          e.preventDefault();
+          if (systemMenu) openSystemMenu();
+          return;
+        }
         // Tab stays in a dialog that blocks a window, like XP.
         if (e.key === "Tab") {
           if (modal || disablesOwner) trapFocus(e);
@@ -1003,6 +1013,131 @@
       }
     };
 
+    // Moves the dialog in its overlay, inside the edges of the screen.
+    const placeDialog = (left, top) => {
+      const maxLeft = Math.max(0, overlay.clientWidth - el.offsetWidth);
+      const maxTop = Math.max(0, overlay.clientHeight - el.offsetHeight);
+      el.style.left = `${Math.min(Math.max(left, 0), maxLeft)}px`;
+      el.style.top = `${Math.min(Math.max(top, 0), maxTop)}px`;
+    };
+
+    // XP's Move command of the system menu: the arrow keys and the pointer
+    // move the dialog. Enter or a press keeps the new place, and Escape
+    // puts the dialog back. Other keys do nothing until then, like XP's
+    // move loop. The listeners are on the window, so they come before the
+    // dialog's own keys.
+    const startMove = () => {
+      const before = {
+        position: el.style.position,
+        left: el.style.left,
+        top: el.style.top,
+      };
+      dialog.pinPosition();
+      const steps = {
+        ArrowLeft: [-MOVE_STEP, 0],
+        ArrowRight: [MOVE_STEP, 0],
+        ArrowUp: [0, -MOVE_STEP],
+        ArrowDown: [0, MOVE_STEP],
+      };
+      const moveBy = (deltaX, deltaY) =>
+        placeDialog(
+          parseFloat(el.style.left) + deltaX,
+          parseFloat(el.style.top) + deltaY,
+        );
+      let lastPointer = null;
+      const finish = (keep) => {
+        window.removeEventListener("keydown", onKey, true);
+        window.removeEventListener("pointermove", onPointerMove, true);
+        window.removeEventListener("pointerdown", onPointerDown, true);
+        if (!keep) Object.assign(el.style, before);
+      };
+      const onKey = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key in steps) moveBy(...steps[event.key]);
+        else if (/^(Enter|Escape)$/.test(event.key))
+          finish(event.key === "Enter");
+      };
+      const onPointerMove = (event) => {
+        if (lastPointer)
+          moveBy(event.clientX - lastPointer.x, event.clientY - lastPointer.y);
+        lastPointer = { x: event.clientX, y: event.clientY };
+      };
+      const onPointerDown = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(true);
+      };
+      window.addEventListener("keydown", onKey, true);
+      window.addEventListener("pointermove", onPointerMove, true);
+      window.addEventListener("pointerdown", onPointerDown, true);
+    };
+
+    // A dialog's system menu has Move and Close, like XP's dialog frames.
+    // Close is gray when the close button is. The menu exists only while
+    // it is open. It closes when the keys leave it, such as after a press
+    // on another window, and else gives them back to the control that had
+    // them.
+    const systemCommands = { move: startMove, close: () => dialog.cancel() };
+    const openSystemMenu = () => {
+      const keys = document.activeElement;
+      const menu = document.createElement("div");
+      menu.className = "xp-context-menu dlg-system-menu";
+      menu.setAttribute("role", "menu");
+      [
+        ["move", "&Move"],
+        ["close", "&Close", "Alt+F4"],
+      ].forEach(([command, label, shortcut]) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.setAttribute("role", "menuitem");
+        item.dataset.command = command;
+        item.dataset.accessKey = parseAccessKey(label).key;
+        const check = document.createElement("span");
+        check.className = "context-check";
+        const text = document.createElement("span");
+        text.className = "context-label";
+        appendAccessLabel(text, label);
+        item.append(check, text);
+        if (shortcut) {
+          const separator = document.createElement("span");
+          separator.className = "context-separator";
+          const keysText = document.createElement("span");
+          keysText.className = "context-shortcut";
+          keysText.textContent = shortcut;
+          item.append(keysText);
+          item.classList.add("context-default");
+          item.disabled = !closable;
+          menu.append(separator);
+        }
+        item.addEventListener("pointerenter", () => item.focus());
+        item.addEventListener("click", () => {
+          dialog.closePopup();
+          systemCommands[command]();
+        });
+        menu.append(item);
+      });
+      menu.addEventListener("focusout", (event) => {
+        if (!menu.contains(event.relatedTarget)) dialog.closePopup?.();
+      });
+      el.append(menu);
+      const items = () => [...menu.querySelectorAll("button:not(:disabled)")];
+      attachPopup(dialog, menu, menu, {
+        onKeydown: listKeys(
+          items,
+          () => items().indexOf(document.activeElement),
+          (index) => items()[index].focus(),
+          (item) => systemCommands[item.dataset.command](),
+          { letterOf: (item) => item.dataset.accessKey, chooseLetter: true },
+        ),
+        onClose: () => {
+          if (menu.contains(document.activeElement)) keys.focus();
+          menu.remove();
+        },
+      });
+      items()[0].focus();
+    };
+
     if (!dialogStack.length) {
       document.addEventListener("keydown", handleGlobalKeydown, true);
     }
@@ -1072,20 +1207,12 @@
       const { overlayRect, dialogRect } = dialog.pinPosition();
       const offsetX = event.clientX - dialogRect.left;
       const offsetY = event.clientY - dialogRect.top;
-      dialog.followPointer(titleBar, event, (moveEvent) => {
-        const maxLeft = Math.max(0, overlay.clientWidth - el.offsetWidth);
-        const maxTop = Math.max(0, overlay.clientHeight - el.offsetHeight);
-        const left = Math.min(
-          Math.max(moveEvent.clientX - overlayRect.left - offsetX, 0),
-          maxLeft,
-        );
-        const top = Math.min(
-          Math.max(moveEvent.clientY - overlayRect.top - offsetY, 0),
-          maxTop,
-        );
-        el.style.left = `${left}px`;
-        el.style.top = `${top}px`;
-      });
+      dialog.followPointer(titleBar, event, (moveEvent) =>
+        placeDialog(
+          moveEvent.clientX - overlayRect.left - offsetX,
+          moveEvent.clientY - overlayRect.top - offsetY,
+        ),
+      );
     });
     return dialog;
   };
@@ -2718,6 +2845,7 @@
     });
 
   return {
+    MOVE_STEP,
     ICONS,
     BUTTON_SETS,
     parseAccessKey,

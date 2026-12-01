@@ -157,7 +157,9 @@ document.addEventListener(
     ) {
       scope = startMenu;
     }
-    if (!scope) return;
+    // A dialog's menus, such as its system menu, choose by their own
+    // access keys.
+    if (!scope || scope.closest(".xp-dialog")) return;
 
     const items = [...scope.querySelectorAll("button:not(:disabled)")].filter(
       (item) => {

@@ -283,6 +283,9 @@ test("empty columns ask whether to move the run or one card", async () => {
     "Move to Empty Column...",
   );
   expect(h.dialog().querySelector(".close-btn")).toBeNull();
+  // It has no system menu, so Alt+Space opens none, like XP.
+  await h.key(" ", { altKey: true, code: "Space" });
+  expect(h.dialog().querySelector(".dlg-system-menu") === null).toBeTrue();
   await h.answer("cancel");
   expect(h.drawnAt(397, 106)).toBeUndefined();
 

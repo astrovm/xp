@@ -564,6 +564,11 @@ test("Views switches between XP's five list views", async () => {
   expect(list.dataset.view).toBe("tiles");
   expect(menu.hidden).toBeTrue();
   expect(s.document.activeElement).toBe(views);
+  // An access key that also starts the name of a view chooses that view.
+  views.click();
+  key(s, "d");
+  expect(list.dataset.view).toBe("details");
+  expect(menu.hidden).toBeTrue();
   choose("Icons");
   // The chosen view stays when the folder changes.
   [...dialog.querySelectorAll(".dlg-file-place")]

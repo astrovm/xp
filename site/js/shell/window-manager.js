@@ -1070,8 +1070,14 @@ const focusWindowControl = (el) => {
 };
 
 // The keys go to the active window, like XP. If the focus is outside it, the
-// window focuses its control, else its frame.
+// window focuses its control, else its frame. A window that its modal
+// dialog disables gives them to the dialog, like XP's last active popup,
+// also when it shows again after a minimize.
 const focusWindowContent = (win) => {
+  if (win.disabledBy) {
+    win.disabledBy.activate();
+    return;
+  }
   if (win.el.contains(document.activeElement)) return;
   if (!focusWindowControl(win.el)) win.el.focus({ preventScroll: true });
 };
@@ -1152,12 +1158,12 @@ const giveKeysInWindow = (win, target) => {
 // others. In each band, the item used last has the highest layer.
 const windowPlace = (win) => [win.alwaysOnTop ? 1 : 0, win.zIndex];
 const isBelow = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
-// Like Wine's can_activate_window: a minimized window cannot take the
-// keys. A window that its modal dialog disables gives them to the dialog
-// (focusWindow), which is above it.
+// Like Wine's can_activate_window: a minimized window, or a window that
+// its modal dialog disables, cannot take the keys. The z-order walk then
+// reaches the dialog, which is above its window.
 const canTakeKeys = (gameId) => {
   const win = openWindows.get(gameId);
-  return !!win && !win.minimized;
+  return !!win && !win.minimized && !win.disabledBy;
 };
 // The windows that can take the keys. Each gives the keys to its control
 // when it becomes active.
@@ -1218,9 +1224,11 @@ window.XPShell = {
   },
 };
 
-// A press on a disabled window never reaches it, like XP: the window comes
-// to the top and its modal dialog takes the keys. Its controls, caption
-// buttons and edges do nothing.
+// A disabled window gets no mouse input, like XP. A press brings it to the
+// top, and its modal dialog takes the keys. Its controls, caption buttons
+// and edges do nothing, the pointer shows no tips there, and the wheel
+// scrolls nothing. A drag finds no target there (WindowFromPoint skips a
+// disabled window), so a drop is refused.
 [
   "pointerdown",
   "mousedown",
@@ -1228,6 +1236,16 @@ window.XPShell = {
   "dblclick",
   "contextmenu",
   "auxclick",
+  "pointerover",
+  "pointerenter",
+  "pointermove",
+  "mouseover",
+  "mouseenter",
+  "mousemove",
+  "wheel",
+  "dragenter",
+  "dragover",
+  "drop",
 ].forEach((type) =>
   document.addEventListener(
     type,
@@ -1238,9 +1256,10 @@ window.XPShell = {
       if (!win?.disabledBy) return;
       event.preventDefault();
       event.stopPropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
       if (type === "pointerdown") focusWindow(win.gameId);
     },
-    true,
+    { capture: true, passive: false },
   ),
 );
 
@@ -1259,8 +1278,10 @@ const activateWindow = (win) => {
     (overlay) => (overlay.style.zIndex = nextWindowLayer()),
   );
 
+  // A disabled window draws inactive, like XP: its dialog is the active
+  // one.
   openWindows.forEach((w, id) => {
-    w.el.classList.toggle("active", id === gameId);
+    w.el.classList.toggle("active", id === gameId && !w.disabledBy);
   });
 
   applyFocusVolumes();
@@ -1574,14 +1595,21 @@ const restoreWindow = (gameId, { animate = false } = {}) => {
   }
 };
 
+// Like ReactOS's MinimizeAll and ShowDesktop (CanBeMinimized in
+// traywnd.cpp), a window that its modal dialog disables stays, with its
+// dialog.
 const minimizeAllWindows = () => {
   openWindows.forEach((win) => {
+    if (win.disabledBy) return;
     win.minimized = true;
     win.el.style.display = "none";
   });
   // Every window is minimized before their dialogs hide, so an active
   // dialog gives the keys to no minimized window.
   openWindows.forEach(showOwnedDialogs);
+  // Then the desktop gets the keys (ReactOS SetForegroundWindow), even
+  // from the sheet of a disabled window that stays.
+  document.getElementById("desktop-icons").focus({ preventScroll: true });
   focusedGameId = null;
   applyFocusVolumes();
   renderTaskButtons();
