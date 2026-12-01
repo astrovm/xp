@@ -333,6 +333,8 @@ const findDesktopDropTarget = (clientX, clientY, draggedIds) => {
   const refused = topWindow ? { action: "refuse" } : null;
   for (const element of elements) {
     if (topWindow && !topWindow.contains(element)) return refused;
+    if (element.closest?.('.xp-window[aria-disabled="true"]'))
+      return { action: "refuse" };
     const target = element.closest?.(
       "[data-drop-action], [data-drop-destination-id]",
     );

@@ -1069,7 +1069,8 @@ test("a press on a disabled window leaves it inactive, like XP", async () => {
 });
 
 // Like ReactOS (CanBeMinimized in traywnd.cpp needs IsWindowEnabled),
-// Show the Desktop and Minimize All leave a disabled window and its sheet.
+// Show the Desktop and Minimize All leave a disabled window; here its sheet
+// also stays visible because the shell cannot show a minimized dialog.
 // The other windows minimize, and come back with Show the Desktop. The
 // desktop gets the keys, and a press on the sheet gives them back.
 test("Show the Desktop and Minimize All leave a disabled window, like ReactOS", async () => {
@@ -1484,4 +1485,206 @@ test("a closing dialog gives the keys to the dialog used last, not to the newest
   await click((await openRun(s)).querySelector('[data-action="cancel"]'));
   expect(properties.contains(s.document.activeElement)).toBeTrue();
   expect(folderOptions.contains(s.document.activeElement)).toBeFalse();
+});
+
+// Like XP, dragging a desktop icon over a disabled window shows no drop
+// highlight and leaves the file on the desktop.
+test("dragging a desktop icon onto a disabled window is refused, like XP", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const folder = await openMyDocuments(s);
+  await openFolderOptions(s);
+  const icon = fs.createFile(fs.DESKTOP, "dragged.txt");
+  await settle();
+  const list = folder.querySelector(".explorer-items");
+  s.document.elementsFromPoint = () => [list];
+  const el = s.document.querySelector(
+    `.desktop-icon[data-desktop-id="${icon.id}"]`,
+  );
+  let highlighted = false;
+  for (const [type, at] of [
+    ["pointerdown", 10],
+    ["pointermove", 190],
+    ["pointerup", 190],
+  ]) {
+    el.dispatchEvent(
+      new s.window.PointerEvent(type, {
+        button: 0,
+        pointerId: 1,
+        clientX: at,
+        clientY: at,
+        bubbles: true,
+      }),
+    );
+    if (type === "pointermove")
+      highlighted = list.classList.contains("drop-target");
+  }
+  await settle();
+  expect(highlighted).toBeFalse();
+  expect(fs.getNode(icon.id).parent).toBe(fs.DESKTOP);
+});
+
+// Like XP (Wine defwnd.c), the click that ends a Move on a dialog or
+// window only ends the move and never clicks the control under it.
+test("the click that ends Move does not click the control under the pointer, like XP", async () => {
+  const s = await login(await loadShell());
+  const userClick = (el) => {
+    for (const type of [
+      "pointerdown",
+      "mousedown",
+      "pointerup",
+      "mouseup",
+      "click",
+    ]) {
+      const Ctor = type.startsWith("pointer")
+        ? s.window.PointerEvent
+        : s.window.MouseEvent;
+      el.dispatchEvent(
+        new Ctor(type, {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerId: 1,
+          clientX: 50,
+          clientY: 50,
+        }),
+      );
+    }
+  };
+  const notepad = await openNotepad(s);
+  await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s);
+
+  // Dialog Move ended by clicking its own Cancel button.
+  key(s, s.document.activeElement, " ", { altKey: true, code: "Space" });
+  await settle();
+  key(s, s.document.activeElement, "m");
+  await settle();
+  const cancel = [...folderOptions.querySelectorAll("button")].find((b) =>
+    /cancel/i.test(b.textContent),
+  );
+  userClick(cancel);
+  expect(folderOptions.isConnected).toBeTrue();
+  // Immediately after, a normal click closes the sheet.
+  userClick(cancel);
+  await settle();
+  expect(folderOptions.isConnected).toBeFalse();
+
+  // Dialog Move ended by clicking Notepad's close button.
+  const folderOptions2 = await openFolderOptions(s);
+  key(s, s.document.activeElement, " ", { altKey: true, code: "Space" });
+  await settle();
+  key(s, s.document.activeElement, "m");
+  await settle();
+  const close = notepad.querySelector(".close-btn");
+  userClick(close);
+  await settle();
+  expect(notepad.isConnected).toBeTrue();
+  expect(folderOptions2.isConnected).toBeTrue();
+  await click(
+    [...folderOptions2.querySelectorAll("button")].find((b) =>
+      /cancel/i.test(b.textContent),
+    ),
+  );
+
+  // Dialog Move ended by pointerdown + pointerup without click cleans up.
+  const folderOptions3 = await openFolderOptions(s);
+  key(s, s.document.activeElement, " ", { altKey: true, code: "Space" });
+  await settle();
+  key(s, s.document.activeElement, "m");
+  await settle();
+  const cancel3 = [...folderOptions3.querySelectorAll("button")].find((b) =>
+    /cancel/i.test(b.textContent),
+  );
+  cancel3.dispatchEvent(
+    new s.window.PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerId: 1,
+    }),
+  );
+  cancel3.dispatchEvent(
+    new s.window.PointerEvent("pointerup", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerId: 1,
+    }),
+  );
+  await settle();
+  userClick(cancel3);
+  await settle();
+  expect(folderOptions3.isConnected).toBeFalse();
+
+  // Window Move ended by clicking Notepad's close button.
+  const editor = notepad.querySelector("textarea");
+  editor.focus();
+  await settle();
+  key(s, editor, " ", { altKey: true, code: "Space" });
+  await settle();
+  s.document.querySelector('#window-system-menu [data-command="move"]').click();
+  await settle();
+  userClick(close);
+  expect(notepad.isConnected).toBeTrue();
+  // Next click closes Notepad normally.
+  userClick(close);
+  await settle();
+  expect(notepad.isConnected).toBeFalse();
+});
+
+// On a Mac, Option+Space types a no-break space ("\u00a0") in a text box
+// instead of opening a system menu, while outside a text box it still opens
+// the system menu.
+test("Option+Space types in a text box on a Mac instead of opening the system menu", async () => {
+  const s = await login(await loadShell());
+  Object.defineProperty(s.window.navigator, "platform", {
+    configurable: true,
+    value: "MacIntel",
+  });
+  const run = await openRun(s);
+  const input = run.querySelector(".shell-dialog-input");
+  input.focus();
+  const inRun = key(s, input, "\u00a0", { altKey: true, code: "Space" });
+  await settle();
+  expect(inRun.defaultPrevented).toBeFalse();
+  expect(run.querySelector(".dlg-system-menu")).toBeNull();
+
+  // Outside a text box on a Mac, Option+Space opens the dialog system menu.
+  const cancel = run.querySelector('[data-action="cancel"]');
+  cancel.focus();
+  const onBtn = key(s, cancel, "\u00a0", { altKey: true, code: "Space" });
+  await settle();
+  expect(onBtn.defaultPrevented).toBeTrue();
+  expect(run.querySelector(".dlg-system-menu")).not.toBeNull();
+  key(s, s.document.activeElement, "Escape");
+  await settle();
+  await click(cancel);
+
+  // In Notepad's text area on a Mac, Option+Space also types.
+  const notepad = await openNotepad(s);
+  const editor = notepad.querySelector("textarea");
+  editor.focus();
+  const inNotepad = key(s, editor, "\u00a0", { altKey: true, code: "Space" });
+  await settle();
+  expect(inNotepad.defaultPrevented).toBeFalse();
+  expect(s.document.getElementById("window-system-menu").hidden).toBeTrue();
+});
+
+// When a removed control triggers the active-window fallback while a disabled
+// window's sheet is active, focus must stay in the sheet instead of falling
+// back to the desktop.
+test("the active-window fallback keeps keys on a disabled window's sheet", async () => {
+  const s = await login(await loadShell());
+  await openMyDocuments(s);
+  const folderOptions = await openFolderOptions(s);
+  // Simulate Chrome moving focus to body when a focused control is removed
+  // from the DOM while the disabled window is focusedGameId.
+  const transient = s.document.createElement("button");
+  s.document.body.append(transient);
+  transient.focus();
+  transient.blur();
+  transient.remove();
+  await settle();
+  expect(folderOptions.contains(s.document.activeElement)).toBeTrue();
 });

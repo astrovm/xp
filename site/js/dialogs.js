@@ -268,6 +268,14 @@
   const isAccessKeyPress = (event) =>
     event.altKey && !event.ctrlKey && !event.metaKey && !isAltGr(event);
 
+  // True for Alt+Space, which opens the system menu, like XP. In a text
+  // box on a Mac, Option+Space types a no-break space ("\u00a0"), so it
+  // stays a typed key, as accessKeyOf does for Option letters.
+  const isSystemMenuKey = (event) =>
+    isAccessKeyPress(event) &&
+    (event.key === " " || event.code === "Space") &&
+    !(isApplePlatform() && isEditable(event.target) && event.key === "\u00a0");
+
   // The character that a key types, or "". A plain key and an AltGr key
   // type, like XP. A key with Ctrl, Alt or the Windows key types nothing.
   const typedCharacterOf = (event) => {
@@ -322,6 +330,7 @@
       learnKey,
       learnLayout,
       isAccessKeyPress,
+      isSystemMenuKey,
       typedCharacterOf,
       shortcutKeyOf,
       isComposingKey,
@@ -920,7 +929,7 @@
         // Alt+Space opens the dialog's own system menu, like XP, never the
         // menu of its owner window. A dialog with no close button has no
         // system menu.
-        if (isAccessKeyPress(e) && (e.key === " " || e.code === "Space")) {
+        if (isSystemMenuKey(e)) {
           e.preventDefault();
           if (systemMenu) openSystemMenu();
           return;
@@ -1067,6 +1076,7 @@
         event.preventDefault();
         event.stopPropagation();
         finish(true);
+        swallowPressRelease();
       };
       window.addEventListener("keydown", onKey, true);
       window.addEventListener("pointermove", onPointerMove, true);
@@ -2844,6 +2854,30 @@
       },
     });
 
+  // Ends a system-menu Move or Size press without clicking the control
+  // under the pointer (Wine dlls/win32u/defwnd.c). Swallows the release
+  // and click that follow that pointerdown, once, in the capture phase.
+  const swallowPressRelease = () => {
+    let released = false;
+    const types = ["mousedown", "pointerup", "mouseup", "click"];
+    const clear = () =>
+      types.forEach((type) => window.removeEventListener(type, stop, true));
+    const stop = (event) => {
+      if (event.type === "click" && !released) {
+        clear();
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === "pointerup" || event.type === "mouseup") {
+        released = true;
+        setTimeout(clear, 0);
+      }
+      if (event.type === "click") clear();
+    };
+    types.forEach((type) => window.addEventListener(type, stop, true));
+  };
+
   return {
     MOVE_STEP,
     ICONS,
@@ -2854,6 +2888,8 @@
     learnKey,
     learnLayout,
     isAccessKeyPress,
+    isSystemMenuKey,
+    swallowPressRelease,
     typedCharacterOf,
     shortcutKeyOf,
     isModalOpen,

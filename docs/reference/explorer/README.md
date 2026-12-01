@@ -66,7 +66,9 @@ position and size. It builds on the shared window and dialog pass.
   (Wine `can_activate_window`). Opening its folder from elsewhere, such
   as **Run**, only shows the window. **Show the Desktop** and
   **Minimize All** leave it and its sheet, and the desktop gets the keys
-  (ReactOS `CanBeMinimized` in `explorer/traywnd.cpp`).
+  (in ReactOS `explorer/traywnd.cpp`, `MinimizeAll(TRUE)` leaves the disabled
+  window and minimizes its sheet while Win+M leaves both; the simulation keeps
+  the sheet visible because it cannot show a minimized dialog).
 - The arrow keys, Home and End move the selection in every view. Shift
   with a key or a click selects the range from the selection mark, the
   item last selected without Shift: by order in List and Details, and by

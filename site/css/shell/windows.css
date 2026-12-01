@@ -306,6 +306,12 @@ html[data-xp-appearance="silver"],
   --caption-button-y: -147px;
 }
 
+/* A disabled window shows no hover looks or browser tooltips on its controls;
+   the window element itself still catches pointerdown to activate its sheet. */
+.xp-window[aria-disabled="true"] * {
+  pointer-events: none;
+}
+
 .minimize-btn,
 .maximize-btn,
 .restore-btn,

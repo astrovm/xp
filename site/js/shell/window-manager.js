@@ -1595,9 +1595,10 @@ const restoreWindow = (gameId, { animate = false } = {}) => {
   }
 };
 
-// Like ReactOS's MinimizeAll and ShowDesktop (CanBeMinimized in
-// traywnd.cpp), a window that its modal dialog disables stays, with its
-// dialog.
+// Like ReactOS's MinimizeAll (CanBeMinimized in traywnd.cpp), a window that
+// its modal dialog disables stays. In ReactOS, Show Desktop (MinimizeAll(TRUE))
+// still minimizes the sheet, while only Win+M leaves both; here the sheet stays
+// visible too because the shell has no way to show a minimized dialog.
 const minimizeAllWindows = () => {
   openWindows.forEach((win) => {
     if (win.disabledBy) return;
@@ -2061,8 +2062,13 @@ const giveKeysToActiveWindow = () => {
   if (win && !win.minimized) {
     focusWindowContent(win);
     // A window that an animation still hides takes the keys when it shows.
-    // The desktop never takes them from a window that is about to show.
-    if (win.el.contains(document.activeElement) || win.windowAnimation) return;
+    // A disabled window gave the keys to its sheet.
+    if (
+      win.el.contains(document.activeElement) ||
+      win.windowAnimation ||
+      win.disabledBy
+    )
+      return;
   }
   document.getElementById("desktop-icons").focus({ preventScroll: true });
 };
@@ -2355,7 +2361,9 @@ const startMoveSizeMode = (win, mode) => {
 
   const onPointerDown = (e) => {
     e.preventDefault();
+    e.stopPropagation();
     finish(true);
+    XPDialogs.swallowPressRelease();
   };
 
   document.addEventListener("keydown", onKey, true);

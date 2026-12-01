@@ -371,7 +371,7 @@ document.addEventListener("keydown", async (e) => {
       return;
     }
 
-    if (e.altKey && (e.key === " " || e.code === "Space") && focusedGameId) {
+    if (XPDialogs.isSystemMenuKey(e) && focusedGameId) {
       e.preventDefault();
       // Minimizing a window moves focus away, so the focused one is visible.
       const win = openWindows.get(focusedGameId);
