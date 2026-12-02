@@ -20,9 +20,15 @@ describe("desktop", () => {
     }
     const [picker] = pickers;
     expect(picker.multiple).toBeTrue();
+    const bomBytes = new Uint8Array([239, 187, 191, 65]);
+    const bomUpload = new s.window.File([bomBytes], "bom.txt");
+    // Happy DOM keeps the BOM in File.text(), unlike the browser.
+    bomUpload.text = async () => new TextDecoder().decode(bomBytes);
     Object.defineProperty(picker, "files", {
       value: [
         new s.window.File(["hello"], "note.txt"),
+        bomUpload,
+        new s.window.File([new Uint8Array([192, 175])], "legacy.txt"),
         new s.window.File([new Uint8Array([0, 255, 128, 42])], "bytes.bin", {
           type: "application/octet-stream",
         }),
@@ -70,6 +76,22 @@ describe("desktop", () => {
     expect([...new Uint8Array(await blobs[0].arrayBuffer())]).toEqual([
       0, 255, 128, 42,
     ]);
+
+    const bom = fs.findChild(fs.DESKTOP, "bom.txt");
+    await fs.setContent(bom.id, "A");
+    menuFor(bom.id).querySelector('[data-action="download"]').click();
+    expect([...new Uint8Array(await blobs[1].arrayBuffer())]).toEqual([
+      239, 187, 191, 65,
+    ]);
+    const legacy = fs.findChild(fs.DESKTOP, "legacy.txt");
+    expect(legacy.content).toBe("��");
+    menuFor(legacy.id).querySelector('[data-action="download"]').click();
+    expect([...new Uint8Array(await blobs[2].arrayBuffer())]).toEqual([
+      192, 175,
+    ]);
+    await fs.setContent(bom.id, "Edited");
+    menuFor(bom.id).querySelector('[data-action="download"]').click();
+    expect(await blobs[3].text()).toBe("Edited");
 
     const folder = await fs.createFolder(fs.DESKTOP, "Folder");
     expect(

@@ -243,6 +243,17 @@ test("download exports legacy binary and text files, samples and new edits", asy
   answerFormat("ok");
   expect(exports).toHaveLength(withContents.length);
 
+  await h.command(legacyImageLiteral.id, "download");
+  // The file can gain encoding metadata without its name or text changing.
+  await h.fs.setContent(legacyImageLiteral.id, image);
+  answerFormat("image");
+  await flushShell();
+  expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
+    "The file changed. Try downloading it again.",
+  );
+  answerFormat("ok");
+  expect(exports).toHaveLength(withContents.length);
+
   await operations.writeFile(h.folder.id, savedBinary.name, binary);
   await operations.downloadFile(savedBinary.id);
   expect(await blobs.at(-1).text()).toBe(binary);

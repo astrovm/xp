@@ -646,6 +646,8 @@
     };
     if (type === "file") {
       node.contentEncoding = options.contentEncoding ?? "text";
+      if (options.originalTextDataUrl)
+        node.originalTextDataUrl = options.originalTextDataUrl;
       node.size = Number.isFinite(options.size)
         ? options.size
         : contentSize(node);
@@ -859,9 +861,12 @@
       node.name = dedupeName(node.parent, validName, false, id);
       node.ext = extractExtension(node.name);
     }
-    node.content = String(content ?? "");
+    const newContent = String(content ?? "");
+    if (node.content !== newContent || contentEncoding !== "text")
+      delete node.originalTextDataUrl;
+    node.content = newContent;
     node.contentEncoding = contentEncoding;
-    node.size = contentSize(node);
+    if (!node.originalTextDataUrl) node.size = contentSize(node);
     // The new content replaces the sample picture.
     delete node.sample;
     touch(id);

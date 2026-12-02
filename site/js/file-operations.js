@@ -589,7 +589,8 @@
 
   // Imports files from the user's computer, like a copy. items is a tree:
   // { type: "file", name, size, modified, read } where read() returns a
-  // Promise of the content, or { type: "folder", name, children }. Every
+  // Promise of the content string or its file data, or
+  // { type: "folder", name, children }. Every
   // question comes before the first change, as in pasteWithConflicts, and
   // the content is read before the first change too. options.isCancelled
   // stops the import before any change. options.onProgress gets
@@ -637,7 +638,8 @@
       }
       for (const [index, step] of files.entries()) {
         if (options.isCancelled?.()) throw cancelled;
-        step.content = await step.item.read();
+        const data = await step.item.read();
+        step.data = typeof data === "string" ? { content: data } : data;
         options.onProgress?.({ completed: index + 1, total: files.length });
       }
     } catch (error) {
@@ -658,9 +660,11 @@
         return folder;
       }
       if (planned) fs.destroy(planned.id);
+      const { content, contentEncoding, originalTextDataUrl } = step.data;
       return createFile(parentId, step.item.name, {
-        content: step.content,
-        contentEncoding: step.item.contentEncoding,
+        content,
+        contentEncoding,
+        originalTextDataUrl,
         size: step.item.size,
       });
     };
@@ -683,8 +687,7 @@
       name: file.name,
       size: file.size,
       modified: file.lastModified,
-      contentEncoding: isTextFile(file) ? "text" : "data-url",
-      read: () => readFileContent(file),
+      read: () => readImportedFile(file),
     }));
 
   const emptyRecycleBin = () => fs.emptyRecycleBin();
@@ -707,6 +710,18 @@
     file.type.startsWith("text/") || isTextName(file.name);
   const readFileContent = (file) =>
     isTextFile(file) ? file.text() : dataUrlFromBlob(file);
+  const readImportedFile = async (file) => {
+    const content = await readFileContent(file);
+    if (!isTextFile(file)) return { content, contentEncoding: "data-url" };
+    // Text stays editable, but File.text() can remove a BOM or replace
+    // invalid UTF-8. Keep the upload's bytes if the text may differ.
+    const originalTextDataUrl =
+      content.includes("\uFFFD") ||
+      new TextEncoder().encode(content).length !== file.size
+        ? await dataUrlFromBlob(file)
+        : undefined;
+    return { content, contentEncoding: "text", originalTextDataUrl };
+  };
 
   const downloadableFile = (id) => {
     const node = fs.getNode(id);
@@ -729,13 +744,17 @@
   const downloadFile = async (id, chooseLegacyFormat) => {
     const node = downloadableFile(id);
     if (!node) throw new Error("This file is no longer available to download.");
-    const { name, content, contentEncoding, size } = node;
+    const { name, content, contentEncoding, size, originalTextDataUrl } = node;
     const asset = node.sample && fs.getPictureUrl(id);
+    const storesDataUrl =
+      !!originalTextDataUrl || contentEncoding === "data-url";
     const data =
-      contentEncoding === "text" ? null : fs.parseFileDataUrl(content);
-    if (contentEncoding === "data-url" && !data)
+      contentEncoding === "text" && !originalTextDataUrl
+        ? null
+        : fs.parseFileDataUrl(originalTextDataUrl || content);
+    if (storesDataUrl && !data)
       throw new Error("The saved file data is not valid.");
-    let binary = data && (contentEncoding === "data-url" || size === data.size);
+    let binary = data && (storesDataUrl || size === data.size);
     // Older uploads kept the byte count, but Paint saves kept the data URL's
     // length. An older Paint image and a text file containing a literal image
     // URL can look identical in storage, even after a file is renamed.
@@ -743,7 +762,13 @@
       const choice = await chooseLegacyFormat(name);
       if (choice === "cancel") return;
       const current = downloadableFile(id);
-      if (!current || current.name !== name || current.content !== content)
+      if (
+        !current ||
+        current.name !== name ||
+        current.content !== content ||
+        current.contentEncoding !== contentEncoding ||
+        current.size !== size
+      )
         throw new Error("The file changed. Try downloading it again.");
       binary = choice === "image";
     }
