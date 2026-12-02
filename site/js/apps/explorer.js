@@ -978,6 +978,19 @@ const importIntoFolder = async (destinationId, readItems) => {
     progress.close();
   }
 };
+const downloadToComputer = (id) =>
+  fileOps.downloadFile(id, (name) =>
+    XPDialogs.message({
+      title: "Download File",
+      text: `"${name}" is an older file. Download it as an image or as text?`,
+      icon: "question",
+      buttons: [
+        { id: "image", label: "&Image" },
+        { id: "text", label: "&Text" },
+        { id: "cancel", label: "Cancel", isCancel: true, isDefault: true },
+      ],
+    }),
+  );
 // Only writable folders are wired as drop targets (see wireFolderDropTarget).
 const importDroppedFiles = (destinationId, dataTransfer) =>
   importIntoFolder(destinationId, async () => {
@@ -1906,6 +1919,8 @@ const openExplorerContextMenu = (
     add("Properties", "properties", selected.length !== 1);
   } else {
     add("Open", "open", selected.length !== 1);
+    if (selected.length === 1 && fileOps.canDownload(selected[0]))
+      add("Download to Computer", "download", false);
     add("Cut", "cut", !selected.length || protectedSelection);
     add("Copy", "copy", !selected.length);
     add("Delete", "delete", !selected.length || protectedSelection);
@@ -1932,6 +1947,7 @@ const openExplorerContextMenu = (
         return;
       }
       if (command === "open") openExplorerNode(win, fs.getNode(selected[0]));
+      if (command === "download") await downloadToComputer(selected[0]);
       if (command === "cut") fileOps.cut(selected);
       if (command === "copy") fileOps.copy(selected);
       if (command === "restore") await restoreFromRecycleBin(selected);

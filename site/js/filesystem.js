@@ -611,6 +611,19 @@
     );
   };
 
+  const parseFileDataUrl = (content) => {
+    const match = /^data:([^,]*);base64,([A-Za-z0-9+/]*={0,2})$/i.exec(content);
+    if (!match || match[2].length % 4 !== 0) return null;
+    const [, mediaType, payload] = match;
+    const size = Math.floor((payload.replace(/=+$/, "").length * 3) / 4);
+    return { mediaType, payload, size };
+  };
+
+  const contentSize = (node) =>
+    node.contentEncoding === "data-url"
+      ? (parseFileDataUrl(node.content)?.size ?? node.content.length)
+      : new TextEncoder().encode(node.content).length;
+
   const createNode = (parentId, name, type, options = {}) => {
     const parent = requireFolder(parentId);
     const validName = validateName(name);
@@ -632,9 +645,12 @@
       originalName: null,
     };
     if (type === "file") {
+      node.contentEncoding = options.contentEncoding ?? "text";
+      if (options.originalTextDataUrl)
+        node.originalTextDataUrl = options.originalTextDataUrl;
       node.size = Number.isFinite(options.size)
         ? options.size
-        : node.content.length;
+        : contentSize(node);
     }
     nodes[node.id] = node;
     parent.children.push(node.id);
@@ -826,7 +842,16 @@
     return node.type === "file" ? node.content : null;
   };
 
-  const setContent = (id, content, { name, expectedContent } = {}) => {
+  const setContent = (
+    id,
+    content,
+    {
+      name,
+      expectedContent,
+      contentEncoding = "text",
+      keepOriginalTextIfUnchanged = false,
+    } = {},
+  ) => {
     const node = requireNode(id);
     if (node.type !== "file") {
       throw new Error(`${node.name} is not a file.`);
@@ -841,8 +866,16 @@
       node.name = dedupeName(node.parent, validName, false, id);
       node.ext = extractExtension(node.name);
     }
-    node.content = String(content ?? "");
-    node.size = node.content.length;
+    const newContent = String(content ?? "");
+    if (
+      !keepOriginalTextIfUnchanged ||
+      node.content !== newContent ||
+      contentEncoding !== "text"
+    )
+      delete node.originalTextDataUrl;
+    node.content = newContent;
+    node.contentEncoding = contentEncoding;
+    if (!node.originalTextDataUrl) node.size = contentSize(node);
     // The new content replaces the sample picture.
     delete node.sample;
     touch(id);
@@ -1149,6 +1182,7 @@
     emptyRecycleBin: mutate(emptyRecycleBin),
     reset: mutate(reset),
     getContent,
+    parseFileDataUrl,
     getPictureUrl,
     setContent: mutate(setContent),
     registerFileType,

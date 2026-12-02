@@ -32,6 +32,7 @@ const tab = (indexedDB, localStorage, globals = {}) => {
     localStorage,
     document: {},
     console,
+    TextEncoder,
     ...globals,
   });
   runInContext(source, context);
@@ -45,6 +46,7 @@ const tabWithOperations = (indexedDB, localStorage) => {
     localStorage,
     document: {},
     console,
+    TextEncoder,
   });
   runInContext(source, context);
   runInContext(operationsSource, context);
@@ -62,6 +64,7 @@ describe("filesystem persistence", () => {
     const oldContext = createContext({
       localStorage,
       console,
+      TextEncoder,
       __coverage__: globalThis.__coverage__,
     });
     runInContext(source, oldContext);

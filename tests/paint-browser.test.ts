@@ -172,10 +172,13 @@ test("Paint saves new and existing pictures, protects unsaved edits and reports 
   expect(h.titles.at(-1)).toBe("drawing - Paint");
   // Save As finds the file when it writes, and the Replace answer is the
   // only check, like Notepad's.
-  expect(h.writes[0]).toHaveLength(3);
+  expect(h.writes[0][3]).toEqual({ contentEncoding: "data-url" });
   await h.command("save");
   expect(h.writes[1][0]).toBe("saved");
-  expect(h.writes[1][2]).toEqual({ expectedContent: h.writes[0][2] });
+  expect(h.writes[1][2]).toEqual({
+    expectedContent: h.writes[0][2],
+    contentEncoding: "data-url",
+  });
   await h.command("wallpaper-tiled");
   await h.command("wallpaper-centered");
   expect(h.wallpapers).toEqual([
@@ -195,7 +198,7 @@ test("Paint saves new and existing pictures, protects unsaved edits and reports 
   expect(h.writes[2][1]).toBe("other.png");
   // Save As onto the open picture writes it as it is now. Only Save checks
   // that another window did not change it.
-  expect(h.writes[2]).toHaveLength(3);
+  expect(h.writes[2][3]).toEqual({ contentEncoding: "data-url" });
   h.context.setFileContent = async () => {
     throw new Error("Document changed elsewhere");
   };

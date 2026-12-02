@@ -433,16 +433,17 @@
   // its content, and a file that took the name meanwhile gets the new
   // content. The file keeps the case of its name, like Windows. Like XP,
   // the Replace answer is the check: the file is written as it is now.
-  const writeFile = (parentId, name, content) =>
+  const writeFile = (parentId, name, content, { contentEncoding } = {}) =>
     fs.transaction(() => {
       assertWritableFolder(parentId);
       const existing = fs.findChild(parentId, name);
-      if (!existing) return fs.createFile(parentId, name, { content });
+      if (!existing)
+        return fs.createFile(parentId, name, { content, contentEncoding });
       if (existing.type !== "file")
         throw new Error(
           `Cannot create the ${name} file. A folder with the name you specified already exists. Specify a different file name.`,
         );
-      return fs.setContent(existing.id, content);
+      return fs.setContent(existing.id, content, { contentEncoding });
     });
 
   // Items dragged away leave a cut clipboard, so a later Paste never moves
@@ -588,7 +589,8 @@
 
   // Imports files from the user's computer, like a copy. items is a tree:
   // { type: "file", name, size, modified, read } where read() returns a
-  // Promise of the content, or { type: "folder", name, children }. Every
+  // Promise of the content string or its file data, or
+  // { type: "folder", name, children }. Every
   // question comes before the first change, as in pasteWithConflicts, and
   // the content is read before the first change too. options.isCancelled
   // stops the import before any change. options.onProgress gets
@@ -636,7 +638,8 @@
       }
       for (const [index, step] of files.entries()) {
         if (options.isCancelled?.()) throw cancelled;
-        step.content = await step.item.read();
+        const data = await step.item.read();
+        step.data = typeof data === "string" ? { content: data } : data;
         options.onProgress?.({ completed: index + 1, total: files.length });
       }
     } catch (error) {
@@ -657,8 +660,11 @@
         return folder;
       }
       if (planned) fs.destroy(planned.id);
+      const { content, contentEncoding, originalTextDataUrl } = step.data;
       return createFile(parentId, step.item.name, {
-        content: step.content,
+        content,
+        contentEncoding,
+        originalTextDataUrl,
         size: step.item.size,
       });
     };
@@ -681,7 +687,7 @@
       name: file.name,
       size: file.size,
       modified: file.lastModified,
-      read: () => readFileContent(file),
+      read: () => readImportedFile(file),
     }));
 
   const emptyRecycleBin = () => fs.emptyRecycleBin();
@@ -699,10 +705,91 @@
       });
       reader.readAsDataURL(blob);
     });
+  const isTextName = (name) => /\.(txt|log|csv|md)$/i.test(name);
+  const isTextFile = (file) =>
+    file.type.startsWith("text/") || isTextName(file.name);
   const readFileContent = (file) =>
-    file.type.startsWith("text/") || /\.(txt|log|csv|md)$/i.test(file.name)
-      ? file.text()
-      : dataUrlFromBlob(file);
+    isTextFile(file) ? file.text() : dataUrlFromBlob(file);
+  const readImportedFile = async (file) => {
+    const content = await readFileContent(file);
+    if (!isTextFile(file)) return { content, contentEncoding: "data-url" };
+    // Text stays editable, but File.text() can remove a BOM or replace
+    // invalid UTF-8. Keep the upload's bytes if the text may differ.
+    const originalTextDataUrl =
+      content.includes("\uFFFD") ||
+      new TextEncoder().encode(content).length !== file.size
+        ? await dataUrlFromBlob(file)
+        : undefined;
+    return { content, contentEncoding: "text", originalTextDataUrl };
+  };
+
+  const downloadableFile = (id) => {
+    const node = fs.getNode(id);
+    // Folders, games and system shortcuts do not have file data to export.
+    return node?.type === "file" && !node.app && !fs.isInRecycleBin(id)
+      ? node
+      : null;
+  };
+
+  const decodeFileBytes = (payload) => {
+    const decoded = atob(payload);
+    const bytes = new Uint8Array(decoded.length);
+    for (let index = 0; index < decoded.length; index++)
+      bytes[index] = decoded.charCodeAt(index);
+    return bytes;
+  };
+
+  // chooseLegacyFormat asks for "image", "text", or "cancel" only when the
+  // file predates the stored encoding and has two possible representations.
+  const downloadFile = async (id, chooseLegacyFormat) => {
+    const node = downloadableFile(id);
+    if (!node) throw new Error("This file is no longer available to download.");
+    const { name, content, contentEncoding, size, originalTextDataUrl } = node;
+    const asset = node.sample && fs.getPictureUrl(id);
+    const storesDataUrl =
+      !!originalTextDataUrl || contentEncoding === "data-url";
+    const data =
+      contentEncoding === "text" && !originalTextDataUrl
+        ? null
+        : fs.parseFileDataUrl(originalTextDataUrl || content);
+    if (storesDataUrl && !data)
+      throw new Error("The saved file data is not valid.");
+    let binary = data && (storesDataUrl || size === data.size);
+    // Older uploads kept the byte count, but Paint saves kept the data URL's
+    // length. An older Paint image and a text file containing a literal image
+    // URL can look identical in storage, even after a file is renamed.
+    if (data && !binary && /^image\/(bmp|jpeg|png)$/i.test(data.mediaType)) {
+      const choice = await chooseLegacyFormat(name);
+      if (choice === "cancel") return;
+      const current = downloadableFile(id);
+      if (
+        !current ||
+        current.name !== name ||
+        current.content !== content ||
+        current.contentEncoding !== contentEncoding ||
+        current.size !== size
+      )
+        throw new Error("The file changed. Try downloading it again.");
+      binary = choice === "image";
+    }
+    const url =
+      asset ||
+      URL.createObjectURL(
+        new Blob([binary ? decodeFileBytes(data.payload) : content]),
+      );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.hidden = true;
+    document.body.append(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      // Give the browser time to start reading the blob after the click.
+      if (!asset) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  };
 
   const resetForTests = () => {
     clipboard = null;
@@ -724,6 +811,8 @@
     pasteWithConflicts,
     importWithConflicts,
     importItemsFromFiles,
+    canDownload: (id) => !!downloadableFile(id),
+    downloadFile,
     createFolder,
     createFile,
     rename,

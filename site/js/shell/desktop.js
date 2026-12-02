@@ -1169,6 +1169,12 @@ const renderDesktopContextMenu = (menu, itemId) => {
     addContextMenuItem(menu, "Properties", "computer-properties");
   } else if (itemId) {
     addContextMenuItem(menu, "Open", "open");
+    if (
+      allFilesystem &&
+      selectedFsIds.length === 1 &&
+      fileOps.canDownload(itemId)
+    )
+      addContextMenuItem(menu, "Download to Computer", "download");
     addContextSeparator(menu);
     addContextMenuItem(menu, "Cut", "cut", { disabled: !movable });
     addContextMenuItem(menu, "Copy", "copy", { disabled: !allFilesystem });
@@ -1312,6 +1318,11 @@ const setupDesktopContextMenu = () => {
         pasteIntoFolder(fs.DESKTOP);
       } else if (action === "open") {
         openDesktopItem(itemId);
+      } else if (action === "download") {
+        // Close the menu before a legacy file can ask for its format.
+        closeDesktopContextMenu();
+        await downloadToComputer(itemId);
+        return;
       } else if (action === "explore-my-computer") {
         openDesktopItem("__my-computer");
       } else if (action === "search-my-computer") {

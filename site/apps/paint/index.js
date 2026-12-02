@@ -479,11 +479,13 @@ const mountPaint = (shell, instance) => {
       const file = destination.inPlace
         ? await shell.setFileContent(fileId, content, {
             expectedContent: savedContent,
+            contentEncoding: "data-url",
           })
         : await shell.writeFile(
             destination.parentId,
             destination.name,
             content,
+            { contentEncoding: "data-url" },
           );
       fileId = file.id;
       fileName = file.name;
