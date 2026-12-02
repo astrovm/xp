@@ -127,6 +127,162 @@ test("Explorer context menus support copy, cut, rename, properties and keyboard 
   h.win.querySelector('[data-explorer-action="up"]').click();
   expect(h.item(h.file.id)).not.toBeNull();
 });
+test("Explorer downloads the selected file with its name and stored text", async () => {
+  const h = await setup();
+  const downloads = [];
+  const { window } = h.s;
+  window.URL.createObjectURL = (blob) => {
+    downloads.push({ blob });
+    return "blob:note";
+  };
+  window.URL.revokeObjectURL = (url) => {
+    downloads[0].revoked = url;
+  };
+  window.HTMLAnchorElement.prototype.click = function () {
+    downloads[0].name = this.download;
+    downloads[0].url = this.getAttribute("href");
+  };
+  await h.command(h.file.id, "download");
+  expect(downloads[0].name).toBe("note.txt");
+  expect(downloads[0].url).toBe("blob:note");
+  expect(await downloads[0].blob.text()).toBe("original");
+  expect(
+    h.context(h.child.id).querySelector('[data-command="download"]'),
+  ).toBeNull();
+  expect(downloads[0].revoked).toBeUndefined();
+  await h.s.advanceTime(1000);
+  expect(downloads[0].revoked).toBe("blob:note");
+});
+test("download exports legacy binary and text files, samples and new edits", async () => {
+  const h = await setup();
+  const { window } = h.s;
+  const operations = window.FileOperations;
+  const exports = [];
+  const blobs = [];
+  const revoked = [];
+  window.URL.createObjectURL = (blob) => {
+    blobs.push(blob);
+    return `blob:${blobs.length}`;
+  };
+  window.URL.revokeObjectURL = (url) => revoked.push(url);
+  window.HTMLAnchorElement.prototype.click = function () {
+    expect(this.isConnected).toBeTrue();
+    exports.push(this);
+  };
+  const legacyFile = (name, content, size) => {
+    const node = h.fs.createFile(h.folder.id, name, { content, size });
+    delete node.contentEncoding;
+    return node;
+  };
+  const image = "data:image/bmp;base64,Qk0=";
+  const binary = "data:application/octet-stream;base64,AP+A";
+  const shortText = "æ\r\n";
+  const legacyUpload = legacyFile("original.bin", binary, 3);
+  const legacyPaint = legacyFile("renamed-paint.txt", image, image.length);
+  const legacyImageLiteral = legacyFile("literal.html", image, image.length);
+  const legacyBinaryLiteral = legacyFile("literal.bin", binary, binary.length);
+  const legacyText = legacyFile("unicode.txt", shortText, shortText.length);
+  const savedText = await operations.writeFile(h.folder.id, "url.bmp", image);
+  const savedBinary = await operations.writeFile(
+    h.folder.id,
+    "new.bmp",
+    image,
+    {
+      contentEncoding: "data-url",
+    },
+  );
+  expect(savedBinary.size).toBe(2);
+  const unicode = await operations.writeFile(
+    h.folder.id,
+    "unicode-new.txt",
+    shortText,
+  );
+  expect(unicode.size).toBe(4);
+  const withContents = [
+    [legacyUpload, [0, 255, 128]],
+    [legacyPaint, [66, 77], "image"],
+    [legacyImageLiteral, image, "text"],
+    [legacyBinaryLiteral, binary],
+    [legacyText, shortText],
+    [savedText, image],
+    [savedBinary, [66, 77]],
+  ];
+  const answerFormat = (choice) =>
+    h.s.document.querySelector(`.xp-dialog [data-action="${choice}"]`).click();
+  for (const [node, expected, choice] of withContents) {
+    expect(operations.canDownload(node.id)).toBeTrue();
+    if (choice) {
+      await h.command(node.id, "download");
+      expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
+        `"${node.name}" is an older file. Download it as an image or as text?`,
+      );
+      answerFormat(choice);
+      await flushShell();
+    } else {
+      await operations.downloadFile(node.id);
+    }
+    expect(exports.at(-1).download).toBe(node.name);
+    expect(exports.at(-1).isConnected).toBeFalse();
+    const blob = blobs.at(-1);
+    if (typeof expected === "string") expect(await blob.text()).toBe(expected);
+    else
+      expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual(expected);
+  }
+  await h.command(legacyPaint.id, "download");
+  answerFormat("cancel");
+  await flushShell();
+  expect(exports).toHaveLength(withContents.length);
+
+  await h.command(legacyPaint.id, "download");
+  await h.fs.rename(legacyPaint.id, "renamed-during-download.txt");
+  answerFormat("image");
+  await flushShell();
+  expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
+    "The file changed. Try downloading it again.",
+  );
+  answerFormat("ok");
+  expect(exports).toHaveLength(withContents.length);
+
+  await h.command(legacyImageLiteral.id, "download");
+  // The file can gain encoding metadata without its name or text changing.
+  await h.fs.setContent(legacyImageLiteral.id, image);
+  answerFormat("image");
+  await flushShell();
+  expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
+    "The file changed. Try downloading it again.",
+  );
+  answerFormat("ok");
+  expect(exports).toHaveLength(withContents.length);
+
+  await operations.writeFile(h.folder.id, savedBinary.name, binary);
+  await operations.downloadFile(savedBinary.id);
+  expect(await blobs.at(-1).text()).toBe(binary);
+  const sample = h.fs.getNode("sample-blue-hills");
+  await operations.downloadFile(sample.id);
+  expect(exports.at(-1).download).toBe(sample.name);
+  expect(exports.at(-1).getAttribute("href")).toBe(
+    h.fs.getPictureUrl(sample.id),
+  );
+  await h.s.advanceTime(1000);
+  expect(revoked).toEqual(blobs.map((_, index) => `blob:${index + 1}`));
+  const shortcut = h.fs.createFile(h.folder.id, "Shortcut.game", {
+    app: "game",
+  });
+  const invalid = await operations.writeFile(h.folder.id, "Bad.png", "broken", {
+    contentEncoding: "data-url",
+  });
+  await expect(operations.downloadFile(invalid.id)).rejects.toThrow(
+    "The saved file data is not valid.",
+  );
+  expect(h.fs.parseFileDataUrl("data:image/png;base64,A")).toBeNull();
+  await h.fs.remove(legacyUpload.id);
+  for (const id of [h.child.id, shortcut.id, legacyUpload.id, "missing"]) {
+    expect(operations.canDownload(id)).toBeFalse();
+    await expect(operations.downloadFile(id)).rejects.toThrow(
+      "This file is no longer available to download.",
+    );
+  }
+});
 test("Explorer drag and drop moves internal files and imports external file contents", async () => {
   const h = await setup(),
     w = h.s.window;

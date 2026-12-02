@@ -20,9 +20,15 @@ describe("desktop", () => {
     }
     const [picker] = pickers;
     expect(picker.multiple).toBeTrue();
+    const bomBytes = new Uint8Array([239, 187, 191, 65]);
+    const bomUpload = new s.window.File([bomBytes], "bom.txt");
+    // Happy DOM keeps the BOM in File.text(), unlike the browser.
+    bomUpload.text = async () => new TextDecoder().decode(bomBytes);
     Object.defineProperty(picker, "files", {
       value: [
         new s.window.File(["hello"], "note.txt"),
+        bomUpload,
+        new s.window.File([new Uint8Array([255])], "legacy.txt"),
         new s.window.File([new Uint8Array([0, 255, 128, 42])], "bytes.bin", {
           type: "application/octet-stream",
         }),
@@ -43,6 +49,64 @@ describe("desktop", () => {
       "data:application/octet-stream;base64,AP+AKg==",
     );
     expect(binary.size).toBe(4);
+    expect(binary.contentEncoding).toBe("data-url");
+    expect(fs.findChild(fs.DESKTOP, "note.txt").contentEncoding).toBe("text");
+
+    const { window } = s;
+    const blobs = [];
+    const names = [];
+    window.URL.createObjectURL = (blob) => {
+      blobs.push(blob);
+      return "blob:upload";
+    };
+    window.URL.revokeObjectURL = () => {};
+    window.HTMLAnchorElement.prototype.click = function () {
+      names.push(this.download);
+    };
+    const icon = (id) =>
+      s.document.querySelector(`.desktop-icon[data-desktop-id="${id}"]`);
+    const menuFor = (id) => {
+      icon(id).dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true }),
+      );
+      return s.document.getElementById("desktop-context-menu");
+    };
+    menuFor(binary.id).querySelector('[data-action="download"]').click();
+    expect(names).toEqual(["bytes.bin"]);
+    expect([...new Uint8Array(await blobs[0].arrayBuffer())]).toEqual([
+      0, 255, 128, 42,
+    ]);
+
+    const bom = fs.findChild(fs.DESKTOP, "bom.txt");
+    await fs.setContent(bom.id, "A", { keepOriginalTextIfUnchanged: true });
+    menuFor(bom.id).querySelector('[data-action="download"]').click();
+    expect([...new Uint8Array(await blobs[1].arrayBuffer())]).toEqual([
+      239, 187, 191, 65,
+    ]);
+    const legacy = fs.findChild(fs.DESKTOP, "legacy.txt");
+    expect(legacy.content).toBe("�");
+    menuFor(legacy.id).querySelector('[data-action="download"]').click();
+    expect([...new Uint8Array(await blobs[2].arrayBuffer())]).toEqual([255]);
+    // Save As replacing a file writes new bytes even if the text matches.
+    await window.FileOperations.writeFile(fs.DESKTOP, legacy.name, "�");
+    menuFor(legacy.id).querySelector('[data-action="download"]').click();
+    expect([...new Uint8Array(await blobs[3].arrayBuffer())]).toEqual([
+      239, 191, 189,
+    ]);
+    await fs.setContent(bom.id, "Edited");
+    menuFor(bom.id).querySelector('[data-action="download"]').click();
+    expect(await blobs[4].text()).toBe("Edited");
+
+    const folder = await fs.createFolder(fs.DESKTOP, "Folder");
+    expect(
+      menuFor(folder.id).querySelector('[data-action="download"]'),
+    ).toBeNull();
+    const note = fs.findChild(fs.DESKTOP, "note.txt");
+    menuFor(note.id);
+    icon(binary.id).classList.add("selected");
+    expect(
+      menuFor(note.id).querySelector('[data-action="download"]'),
+    ).toBeNull();
   });
 
   test("reports an uploaded file that the browser cannot read", async () => {

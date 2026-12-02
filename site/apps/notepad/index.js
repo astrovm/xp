@@ -106,6 +106,7 @@ const mountNotepad = (context, instance) => {
     try {
       await fs.setContent(node.id, contentToSave, {
         expectedContent: savedContent,
+        keepOriginalTextIfUnchanged: true,
       });
       savedContent = contentToSave;
       win.dirty = editor.value !== savedContent;
