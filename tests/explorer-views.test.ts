@@ -1444,3 +1444,139 @@ test("the arrow keys move the selection in every Explorer view, like XP", async 
   await key("End", { shiftKey: true });
   expect(selected()).toEqual(["c", "d"]);
 });
+
+test("Explorer reports picture dimensions in Tiles and Details without replacing ordinary picture icons", async () => {
+  const h = await openShell();
+  const { fs, s } = h;
+  const album = fs.createFolder(fs.MY_DOCUMENTS, "Scans");
+  const picture = fs.createFile(album.id, "photo.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  const create = s.document.createElement.bind(s.document);
+  const loads = [];
+  s.document.createElement = (name, ...options) => {
+    const element = create(name, ...options);
+    if (name === "img") {
+      Object.defineProperties(element, {
+        naturalWidth: { value: 180 },
+        naturalHeight: { value: 110 },
+      });
+      loads.push(element);
+    }
+    return element;
+  };
+  const finishImage = () => {
+    const image = loads.find((element) => element.getAttribute("src") === ART);
+    expect(image).toBeDefined();
+    image.dispatchEvent(new s.window.Event("load"));
+    loads.splice(loads.indexOf(image), 1);
+  };
+  await h.open(album.id);
+  const win = h.explorer();
+  const item = h.item(win, picture.id);
+  expect(item.querySelector(".explorer-item-icon img").src).toEndWith(
+    "/ImageDocument.png",
+  );
+  finishImage();
+  expect(item.querySelector(".explorer-item-label").textContent).toContain(
+    "180 x 110",
+  );
+  item.click();
+  finishImage();
+  const details = win.querySelector(".explorer-details-section");
+  expect(details.textContent).toContain("Dimensions: 180 x 110");
+  await h.viewMenu(win, "icons");
+  expect(
+    h.item(win, picture.id).querySelector(".thumbnail-picture"),
+  ).toBeNull();
+});
+
+test("Explorer uses the embedded icon of an ICO file and keeps other documents on type icons", async () => {
+  const h = await openShell();
+  const folder = h.fs.createFolder(h.fs.MY_DOCUMENTS, "Icons");
+  const payload = "AAABAA==";
+  const icon = h.fs.createFile(folder.id, "custom.ico", {
+    content: "data:application/octet-stream;base64," + payload,
+    contentEncoding: "data-url",
+  });
+  const doc = h.fs.createFile(folder.id, "words.txt", {
+    content: "data:image/x-icon;base64," + payload,
+    contentEncoding: "text",
+  });
+  await h.open(folder.id);
+  const win = h.explorer();
+  const fileIcon = (id) =>
+    h.item(win, id).querySelector(".explorer-item-icon img");
+  expect(fileIcon(icon.id).src).toBe("data:image/x-icon;base64," + payload);
+  expect(fileIcon(doc.id).src).toEndWith("/TextDocument.png");
+  fileIcon(icon.id).dispatchEvent(new h.s.window.Event("error"));
+  expect(fileIcon(icon.id).src).toEndWith("/GenericFile.png");
+});
+
+test("a folder.jpg uses the whole thumbnail cover and falls back if it cannot load", async () => {
+  const h = await openShell();
+  const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Album");
+  const other = ART + "A";
+  const cover = ART + "B";
+  h.fs.createFile(folder.id, "a.png", { content: other });
+  h.fs.createFile(folder.id, "Folder.JPG", { content: cover });
+  await h.open(h.fs.MY_PICTURES);
+  const item = h.item(h.explorer(), folder.id);
+  const thumbnail = item.querySelector(".folder-thumbnail");
+  expect(thumbnail.classList.contains("folder-thumbnail-cover")).toBeTrue();
+  const images = () => [...thumbnail.querySelectorAll("img")];
+  expect(images().map((image) => image.getAttribute("src"))).toEqual([cover]);
+  images()[0].dispatchEvent(new h.s.window.Event("error"));
+  expect(thumbnail.classList.contains("folder-thumbnail-cover")).toBeFalse();
+  expect(images().map((image) => image.getAttribute("src"))).toEqual([
+    other,
+    cover,
+  ]);
+});
+
+test("Explorer previews a picture in the native viewer without editing it", async () => {
+  const h = await openShell();
+  const folder = h.fs.createFolder(h.fs.MY_DOCUMENTS, "Album");
+  const first = h.fs.createFile(folder.id, "first.png", { content: ART });
+  const second = h.fs.createFile(folder.id, "second.png", {
+    content: ART + "A",
+  });
+  await h.open(folder.id);
+  h.item(h.explorer(), first.id).dispatchEvent(
+    new h.s.window.MouseEvent("dblclick"),
+  );
+  await flushShell();
+  const viewer = h.s.document.querySelector(
+    '.xp-window[data-game="__picture-viewer"]',
+  );
+  const title = () => viewer.querySelector(".title-text").textContent;
+  const viewport = viewer.querySelector(".picture-viewer-viewport");
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  expect(viewport.querySelector("img").src).toBe(ART);
+  viewer.querySelector('[aria-label="Actual Size"]').click();
+  expect(viewport.classList.contains("picture-viewer-actual-size")).toBeTrue();
+  viewer.querySelector('[aria-label="Best Fit"]').click();
+  expect(viewport.classList.contains("picture-viewer-actual-size")).toBeFalse();
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+    }),
+  );
+  expect(title()).toBe("second - Windows Picture and Fax Viewer");
+  viewer.querySelector('[aria-label="Next Picture"]').click();
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  viewer.querySelector('[aria-label="Previous Picture"]').click();
+  expect(title()).toBe("second - Windows Picture and Fax Viewer");
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+  );
+  expect(title()).toBe("second - Windows Picture and Fax Viewer");
+  viewport.querySelector("img").dispatchEvent(new h.s.window.Event("error"));
+  expect(viewport.textContent).toBe("No preview available.");
+  await h.fs.remove(first.id);
+  await h.fs.remove(second.id);
+  viewer.querySelector('[aria-label="Next Picture"]').click();
+  expect(viewport.textContent).toBe("No preview available.");
+});

@@ -1198,7 +1198,7 @@ const renderExplorerFilmstrip = (win) => {
   const strip = win.el.querySelector(".explorer-filmstrip");
   if (!strip) return;
   const node = explorerFilmstripNode(win);
-  const url = node && fs.getPictureUrl(node.id);
+  const url = node && XPDialogs.picturePreviewSource(node);
   const preview = strip.querySelector(".explorer-filmstrip-preview");
   const shown = preview.querySelector("img");
   // XP says so for a file without a picture, or one it cannot draw.
@@ -1214,14 +1214,9 @@ const renderExplorerFilmstrip = (win) => {
     const image = document.createElement("img");
     image.alt = XPDialogs.displayName(node);
     // A late error of a picture that is no longer shown changes nothing.
-    image.addEventListener(
-      "error",
-      () => {
-        if (preview.contains(image)) showNoPreview();
-      },
-      { once: true },
-    );
-    image.src = url;
+    XPDialogs.loadPicturePreview(image, url, () => {
+      if (preview.contains(image)) showNoPreview();
+    });
     preview.replaceChildren(image);
   }
   const hasItems = !!node;
@@ -1704,7 +1699,12 @@ const renderExplorerDetails = (win) => {
     modified.textContent = `Date Modified: ${new Date(node.modified).toLocaleString()}`;
     const size = document.createElement("span");
     size.textContent = `Size: ${XPDialogs.formatBytes(fs.getSize(node.id))}`;
-    body.append(modified, size);
+    body.append(size, modified);
+    XPDialogs.measurePicture(node, (dimensions) => {
+      const detail = document.createElement("span");
+      detail.textContent = `Dimensions: ${dimensions}`;
+      size.before(detail);
+    });
   }
 };
 
@@ -2034,13 +2034,25 @@ const createExplorerIcon = (node) => {
     return icon;
   }
 
-  return addImage(fileIconName(node.name));
+  addImage(fileIconName(node.name));
+  const source = XPDialogs.embeddedFileIconSource(node);
+  if (source) {
+    const image = icon.firstElementChild;
+    const fallback = image.src;
+    XPDialogs.loadPicturePreview(image, source, () => {
+      image.src = fallback;
+    });
+  }
+  return icon;
 };
 
 XPDialogs.setNodeIconFactory(createExplorerIcon);
 
 const explorerItemDescription = (node) =>
   node.app && gamesList[node.app] ? "Game" : XPDialogs.describeNodeType(node);
+
+const openExplorerPicture = (file) =>
+  openXPProgram("__picture-viewer", { file });
 
 const openExplorerNode = (win, node) => {
   // XP opens Properties for an item in the Recycle Bin.
@@ -2053,7 +2065,8 @@ const openExplorerNode = (win, node) => {
     return;
   }
   try {
-    fs.open(node.id);
+    if (XPDialogs.picturePreviewSource(node)) openExplorerPicture(node);
+    else fs.open(node.id);
   } catch (error) {
     alertFileOperationError(error);
   }
@@ -2290,6 +2303,13 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     // System folders show only their name, like XP.
     if (folder.id !== fs.MY_COMPUTER && !node.protected)
       label.appendChild(description);
+    if (view === "tiles") {
+      XPDialogs.measurePicture(node, (dimensions) => {
+        const detail = document.createElement("small");
+        detail.textContent = dimensions;
+        description.before(detail);
+      });
+    }
 
     const itemIcon = createExplorerIcon(node);
     if (view === "thumbnails" || view === "filmstrip")

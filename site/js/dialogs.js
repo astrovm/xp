@@ -93,6 +93,10 @@
   // their extension, like "ZIP File", and a file without one shows "File".
   const XP_FILE_TYPES = {
     ".bmp": "Bitmap Image",
+    ".cur": "Cursor",
+    ".ico": "Icon",
+    ".tif": "TIF Image",
+    ".tiff": "TIF Image",
     ".game": "Game",
     ".gif": "GIF Image",
     ".jpeg": "JPEG Image",
@@ -1552,6 +1556,56 @@
     return icon;
   };
 
+  // XP uses picture pixels in Thumbnails and Filmstrip, but uses the
+  // embedded icon of .ico and .cur files even in its ordinary icon views.
+  const PREVIEW_PICTURE_TYPES = Object.freeze({
+    ".bmp": "image/bmp",
+    ".dib": "image/bmp",
+    ".gif": "image/gif",
+    ".jfif": "image/jpeg",
+    ".jpe": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+  });
+  const dataImageSource = (node, mediaType) => {
+    const picture = fs().getPictureUrl(node.id);
+    if (picture) return picture;
+    if (node.contentEncoding === "text") return null;
+    const data = fs().parseFileDataUrl(node.content);
+    return data?.mediaType === "application/octet-stream"
+      ? `data:${mediaType};base64,${data.payload}`
+      : null;
+  };
+  const picturePreviewSource = (node) => {
+    const mediaType = PREVIEW_PICTURE_TYPES[node.ext];
+    return mediaType ? dataImageSource(node, mediaType) : null;
+  };
+  const embeddedFileIconSource = (node) =>
+    [".ico", ".cur"].includes(node.ext) && node.contentEncoding !== "text"
+      ? dataImageSource(node, "image/x-icon")
+      : null;
+
+  const loadPicturePreview = (image, source, onError) => {
+    image.decoding = "async";
+    if (onError) image.addEventListener("error", onError, { once: true });
+    image.src = source;
+  };
+
+  const measurePicture = (node, measured) => {
+    const source = picturePreviewSource(node);
+    if (!source) return;
+    const image = document.createElement("img");
+    image.addEventListener(
+      "load",
+      () => measured(`${image.naturalWidth} x ${image.naturalHeight}`),
+      { once: true },
+    );
+    loadPicturePreview(image, source);
+  };
+
   // Folders that show only their own icon in Thumbnails view, like XP.
   const plainThumbnailFolders = () => [
     fs().MY_COMPUTER,
@@ -1562,14 +1616,12 @@
   ];
   // A folder's thumbnail shows its first 4 pictures by name, like XP.
   const FOLDER_PREVIEW_COUNT = 4;
-  const folderPreviewUrls = (folderId) =>
+  const folderPictures = (folderId) =>
     fs()
       .getChildren(folderId)
-      .filter((child) => child.type !== "folder")
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((child) => fs().getPictureUrl(child.id))
-      .filter(Boolean)
-      .slice(0, FOLDER_PREVIEW_COUNT);
+      .map((file) => ({ file, source: picturePreviewSource(file) }))
+      .filter((entry) => entry.source);
 
   // Thumbnails view shows a picture file as the picture itself, scaled to
   // fit the frame, like XP. A folder with pictures shows up to 4 of them on
@@ -1578,46 +1630,48 @@
   const fillThumbnail = (icon, node, createIcon) => {
     if (node.type === "folder") {
       if (plainThumbnailFolders().includes(node.id)) return icon;
-      const urls = folderPreviewUrls(node.id);
-      if (!urls.length) return icon;
+      const entries = folderPictures(node.id);
+      if (!entries.length) return icon;
+      const cover = entries.find(
+        ({ file }) => file.name.toLowerCase() === "folder.jpg",
+      );
+      const regular = entries.slice(0, FOLDER_PREVIEW_COUNT);
       const folder = document.createElement("span");
       folder.className = "folder-thumbnail";
       const pictures = document.createElement("span");
       pictures.className = "folder-thumbnail-pictures";
-      urls.forEach((url) => {
-        const cell = document.createElement("span");
-        const preview = document.createElement("img");
-        preview.alt = "";
-        preview.decoding = "async";
-        // A folder whose previews all fail shows its plain icon.
-        preview.addEventListener(
-          "error",
-          () => {
-            cell.remove();
-            if (!pictures.childElementCount) icon.replaceWith(createIcon(node));
-          },
-          { once: true },
-        );
-        preview.src = url;
-        cell.appendChild(preview);
-        pictures.appendChild(cell);
-      });
+      const show = (photos, isCover) => {
+        folder.classList.toggle("folder-thumbnail-cover", isCover);
+        pictures.replaceChildren();
+        photos.forEach(({ source }) => {
+          const cell = document.createElement("span");
+          const preview = document.createElement("img");
+          preview.alt = "";
+          // An unreadable cover falls back to the folder's other pictures.
+          // Without any readable pictures, the folder keeps its plain icon.
+          loadPicturePreview(preview, source, () => {
+            if (isCover) show(regular, false);
+            else {
+              cell.remove();
+              if (!pictures.childElementCount)
+                icon.replaceWith(createIcon(node));
+            }
+          });
+          cell.appendChild(preview);
+          pictures.appendChild(cell);
+        });
+      };
+      show(cover ? [cover] : regular, !!cover);
       folder.appendChild(pictures);
       icon.replaceChildren(folder);
       return icon;
     }
-    const url = fs().getPictureUrl(node.id);
+    const url = picturePreviewSource(node);
     if (!url) return icon;
     const preview = document.createElement("img");
     preview.className = "thumbnail-picture";
     preview.alt = "";
-    preview.decoding = "async";
-    preview.addEventListener(
-      "error",
-      () => icon.replaceWith(createIcon(node)),
-      { once: true },
-    );
-    preview.src = url;
+    loadPicturePreview(preview, url, () => icon.replaceWith(createIcon(node)));
     icon.replaceChildren(preview);
     return icon;
   };
@@ -2998,6 +3052,10 @@
     progress,
     properties,
     setNodeIconFactory,
+    picturePreviewSource,
+    embeddedFileIconSource,
+    loadPicturePreview,
+    measurePicture,
     browseFiles,
     openFile,
     saveFile,

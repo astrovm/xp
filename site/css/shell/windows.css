@@ -1730,6 +1730,12 @@ html:not(.keyboard-cues) .menu-accesskey {
   grid-template-rows: repeat(2, 1fr);
   gap: 2px 3px;
 }
+/* A folder.jpg uses the full folder cover instead of one of the four cells. */
+.folder-thumbnail-cover .folder-thumbnail-pictures {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
 .folder-thumbnail-pictures > span {
   display: flex;
   align-items: center;
@@ -2316,4 +2322,92 @@ html[data-xp-menu-transition="scroll"]
   to {
     clip-path: inset(0);
   }
+}
+
+/* The XP picture viewer keeps the picture at its real size when it fits. */
+.xp-picture-viewer {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #ecf0fa;
+}
+
+.picture-viewer-viewport {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  overflow: auto;
+  outline: none;
+}
+
+.picture-viewer-viewport img {
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 100%;
+  border: 1px solid #000;
+}
+
+.picture-viewer-actual-size img {
+  max-width: none;
+  max-height: none;
+  margin: auto;
+}
+
+.picture-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 0 7px;
+}
+
+.picture-viewer-toolbar button {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  padding: 1px;
+  border: 1px solid transparent;
+  background: none;
+}
+
+.picture-viewer-toolbar button:hover:not(:disabled),
+.picture-viewer-toolbar button:focus-visible {
+  border-color: #a6b9ce;
+  background: #f8faff;
+}
+
+.picture-viewer-toolbar button:disabled {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+.picture-viewer-toolbar img {
+  width: 16px;
+  height: 16px;
+}
+
+.picture-viewer-separator {
+  width: 1px;
+  height: 15px;
+  background: #c5c2b7;
+}
+
+.picture-viewer-fit::before,
+.picture-viewer-size::before {
+  content: "";
+  width: 11px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 1px solid #566f86;
+  background: #b4d5e7;
+  box-shadow: inset 1px 1px 0 #edf5fb;
+}
+
+.picture-viewer-fit::before {
+  outline: 1px dashed #798394;
+  outline-offset: 2px;
 }
