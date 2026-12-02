@@ -126,18 +126,18 @@ test("a menu takes the exact typed character, also from AltGr", async () => {
     .querySelectorAll(".start-program-flyout .start-program-folder")[0]
     .click();
   const panel = panels(s)[1];
-  const focused = () => s.document.activeElement.textContent;
+  const focused = () => s.document.activeElement.textContent.trim();
   const first = () => panel.querySelector("button").focus();
   first();
   for (const event of pressAltGr(s.window, panel, "ł", "KeyL")) {
     expect(event.defaultPrevented).toBeTrue();
-    expect(focused()).toContain("Łódź.txt");
+    expect(focused()).toBe("Łódź");
   }
   first();
   key(s, panel, "o");
-  expect(focused()).not.toContain("Ósmy.txt");
+  expect(focused()).not.toBe("Ósmy");
   key(s, panel, "Ó");
-  expect(focused()).toContain("Ósmy.txt");
+  expect(focused()).toBe("Ósmy");
 });
 
 test("recent documents has an empty state and Internet Games can be launched from All Programs", async () => {

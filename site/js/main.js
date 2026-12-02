@@ -6,7 +6,7 @@ const WINDOW_CHROME_HEIGHT = 53; // title bar + command bar
 const MIN_WINDOW_WIDTH = 340;
 const MIN_WINDOW_HEIGHT = 240;
 const RESIZE_DIRECTIONS = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
-const MOVE_SIZE_STEP = 8;
+const MOVE_SIZE_STEP = XPDialogs.MOVE_STEP;
 // Show the palette fade and one complete progress pass unless the user skips.
 const BOOT_MINIMUM_DURATION_MS = 2000 + 1800;
 const WELCOME_DURATION_MS = 1200;
@@ -99,26 +99,47 @@ const WINDOW_PLACEMENTS_KEY = "windowPlacements";
 const DESKTOP_SYSTEM_ICONS_KEY = "desktopSystemIcons";
 const DESKTOP_SYSTEM_NAMES_KEY = "desktopSystemNames";
 const GAME_PLAYBACK_SETTINGS_KEY = "gamePlaybackSettings";
-const USER_STORAGE_KEYS = Object.freeze([
+// The keys that Reset deletes: every user setting, and the state of the
+// desktop, the windows and the built-in programs. It is a function because
+// later scripts define some of the names. tests/reset-storage.test.ts
+// checks that each key that site/ writes is here or is kept on purpose.
+const userStorageKeys = () => [
   DISPLAY_SETTINGS_KEY,
   START_MENU_STYLE_KEY,
-  "clockOffsetMs",
+  START_MENU_OPTIONS_KEY,
+  FULL_STARTUP_KEY,
+  STARTUP_SOUND_KEY,
+  CLOCK_OFFSET_KEY,
+  TIME_ZONE_KEY,
+  TIME_SYNC_KEY,
   "taskbarShowClock",
-  "taskbarSettings",
+  TASKBAR_SETTINGS_KEY,
   "desktopIconPositions",
   "desktopLayoutSettings",
   DESKTOP_SYSTEM_ICONS_KEY,
   DESKTOP_SYSTEM_NAMES_KEY,
+  EXPLORER_VIEWS_KEY,
   "favorites",
   "gameStats",
   GAME_PLAYBACK_SETTINGS_KEY,
   WINDOW_PLACEMENTS_KEY,
   "gameVolumes",
   "isMuted",
-  "minesweeperSettings",
-  "runHistory",
+  MIXER_KEY,
   "volume",
-]);
+  "runHistory",
+  XPDialogs.HIDE_EXTENSIONS_KEY,
+  // The built-in programs keep these in their own modules.
+  "calculatorSettings",
+  "freecellSettings",
+  "freecellStatistics",
+  "heartsSettings",
+  "minesweeperSettings",
+  "solitaireSettings",
+  "spiderSavedGame",
+  "spiderSettings",
+  "taskManager",
+];
 const DISPLAY_WALLPAPERS = {
   none: "none",
   bliss: 'url("/assets/xp/bliss.jpg")',

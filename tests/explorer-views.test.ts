@@ -1,11 +1,15 @@
 // @ts-nocheck -- Real Explorer windows driven through Happy DOM events.
 import { afterEach, expect, test } from "bun:test";
+import { coverageBuildPlugins } from "./helpers/coverage";
 import {
   cleanupShells,
   flushShell,
+  clickStartAction,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
+import { TIFF_2_BY_3_RGB } from "./helpers/tiff-fixture";
 
 afterEach(cleanupShells);
 
@@ -130,6 +134,7 @@ test("Explorer remembers the newest 400 folder views and ignores bad saved views
     "not json",
     JSON.stringify({ [h.fs.MY_DOCUMENTS]: "list" }),
     JSON.stringify([[h.fs.MY_DOCUMENTS, "filmstrip"]]),
+    JSON.stringify([[h.fs.MY_DOCUMENTS, "list", "invalid order"]]),
     JSON.stringify([[7, "list"]]),
     JSON.stringify(["list"]),
   ]) {
@@ -237,9 +242,13 @@ test("a new view shows in every Explorer window on that folder", async () => {
 test("Thumbnails view shows pictures, and folders show up to 4 of their pictures", async () => {
   const h = await openShell();
   const { fs } = h;
-  const art = fs.createFile(fs.MY_PICTURES, "art.png", { content: ART });
+  const art = fs.createFile(fs.MY_PICTURES, "art.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
   const broken = fs.createFile(fs.MY_PICTURES, "broken.png", {
     content: "data:image/png;base64,AAAA",
+    contentEncoding: "data-url",
   });
   const notes = fs.createFile(fs.MY_PICTURES, "notes.txt", {
     content: "hello",
@@ -251,7 +260,10 @@ test("Thumbnails view shows pictures, and folders show up to 4 of their pictures
   const mixed = fs.createFolder(fs.MY_PICTURES, "Mixed");
   // Pictures sort by name, and only the first 4 show.
   for (const name of ["e.png", "c.png", "a.png", "d.png", "b.png"])
-    fs.createFile(mixed.id, name, { content: `${ART}#${name}` });
+    fs.createFile(mixed.id, name, {
+      content: `${ART}#${name}`,
+      contentEncoding: "data-url",
+    });
   fs.createFile(mixed.id, "0.txt", { content: "text" });
 
   await h.open(fs.MY_PICTURES);
@@ -294,7 +306,10 @@ test("Thumbnails view shows pictures, and folders show up to 4 of their pictures
 
   // A folder whose previews all fail shows its folder icon.
   const lone = fs.createFolder(fs.MY_PICTURES, "Lone");
-  fs.createFile(lone.id, "only.png", { content: ART });
+  fs.createFile(lone.id, "only.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
   h.item(win, lone.id)
     .querySelector(".folder-thumbnail-pictures img")
     .dispatchEvent(new h.s.window.Event("error"));
@@ -330,9 +345,8 @@ test("Details view lists the name, type and size of each item in its own column"
     "explorer-detail-type",
     "explorer-detail-modified",
   ]);
-  expect(row.querySelector(".explorer-item-label b").textContent).toBe(
-    "big.txt",
-  );
+  // Like XP, the name hides the extension of a known type.
+  expect(row.querySelector(".explorer-item-label b").textContent).toBe("big");
   expect(row.querySelector(".explorer-detail-size").textContent).toBe("28 KB");
   expect(row.querySelector(".explorer-detail-type").textContent).toBe(
     "Text Document",
@@ -357,14 +371,25 @@ test("Details view lists the name, type and size of each item in its own column"
 test("drives, My Computer and the Recycle Bin keep their icons in Thumbnails", async () => {
   const h = await openShell();
   const { fs } = h;
-  fs.createFile(fs.DRIVE_C, "root.png", { content: ART });
-  fs.remove(fs.createFile(fs.MY_DOCUMENTS, "gone.png", { content: ART }).id);
+  fs.createFile(fs.DRIVE_C, "root.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  fs.remove(
+    fs.createFile(fs.MY_DOCUMENTS, "gone.png", {
+      content: ART,
+      contentEncoding: "data-url",
+    }).id,
+  );
   await h.open(fs.MY_COMPUTER);
   const win = h.explorer();
   await h.viewMenu(win, "thumbnails");
   expect(win.querySelector(".folder-thumbnail")).toBeNull();
   // My Documents keeps My Computer's plain folder icon when its preview fails.
-  fs.createFile(fs.MY_DOCUMENTS, "photo.png", { content: ART });
+  fs.createFile(fs.MY_DOCUMENTS, "photo.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
   await flushShell();
   h.item(win, fs.MY_DOCUMENTS)
     .querySelector(".folder-thumbnail-pictures img")
@@ -464,7 +489,10 @@ async function openFilmstrip(h, files) {
   const { fs } = h;
   const folder = fs.createFolder(fs.MY_PICTURES, "Strip");
   const nodes = files.map(([name, content]) =>
-    fs.createFile(folder.id, name, { content }),
+    fs.createFile(folder.id, name, {
+      content,
+      contentEncoding: content?.startsWith("data:image/") ? "data-url" : "text",
+    }),
   );
   await h.open(folder.id);
   const win = h.explorer();
@@ -526,6 +554,66 @@ test("the Views menu offers Filmstrip only in picture folders", async () => {
   expect(other.items(other.explorer()).dataset.view).toBe("filmstrip");
 });
 
+// Wine's set_main_item: an item that gets the focus becomes the mark when
+// the list has none, so Shift starts the range there. Another folder
+// starts with no mark, like Wine's LISTVIEW_DeleteAllItems.
+test("with no mark, Shift starts at the focused item, and another folder has no mark, like XP", async () => {
+  const h = await openShell();
+  const { fs, s } = h;
+  const folder = fs.createFolder(fs.MY_DOCUMENTS, "Marks");
+  const [, b, , d] = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) =>
+    fs.createFile(folder.id, name),
+  );
+  // Details goes by order, so the test needs no layout.
+  await h.open(folder.id);
+  await h.viewMenu(h.explorer(), "details");
+  h.explorer().querySelector(".close-btn").click();
+  await flushShell();
+  clickStartAction(s, "run");
+  const run = s.document.querySelector(".run-dialog");
+  run.querySelector(".shell-dialog-input").value =
+    `explorer /select,${fs.getPath(b.id)}`;
+  run.querySelector('[data-action="run"]').click();
+  await flushShell();
+  const win = h.explorer();
+  const selected = () =>
+    [...win.querySelectorAll(".explorer-item.selected")].map(
+      (item) => item.querySelector(".explorer-item-label b").textContent,
+    );
+  const shiftKey = async (key) => {
+    s.document.activeElement.dispatchEvent(
+      new s.window.KeyboardEvent("keydown", {
+        key,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushShell();
+  };
+  expect(selected()).toEqual(["b"]);
+  // Run gives the keys to the window that it started, on the selected
+  // item, like XP. The item is the mark.
+  expect(s.document.activeElement === h.item(win, b.id)).toBeTrue();
+  await shiftKey("ArrowDown");
+  expect(selected()).toEqual(["b", "c"]);
+  // Another folder starts with no mark, also after Back: a Shift click
+  // then selects only the item that it clicks, like XP.
+  h.item(win, b.id).dispatchEvent(
+    new s.window.MouseEvent("click", { bubbles: true }),
+  );
+  await flushShell();
+  win.querySelector('[data-explorer-action="up"]').click();
+  await flushShell();
+  win.querySelector('[data-explorer-action="back"]').click();
+  await flushShell();
+  h.item(win, d.id).dispatchEvent(
+    new s.window.MouseEvent("click", { bubbles: true, shiftKey: true }),
+  );
+  await flushShell();
+  expect(selected()).toEqual(["d"]);
+});
+
 test("Filmstrip shows the first picture, and Previous and Next wrap like XP", async () => {
   const h = await openShell();
   const art = (name) => `${ART}#${name}`;
@@ -569,9 +657,15 @@ test("Filmstrip shows the first picture, and Previous and Next wrap like XP", as
     ["ArrowLeft", { altKey: true }],
     ["ArrowLeft", { ctrlKey: true }],
     ["k", {}],
-    ["Home", {}],
   ])
     f.key(key, options);
+  expect(f.selected()).toEqual([c.id]);
+  // Like XP's list view in the strip, Home goes to the first picture.
+  f.key("Home");
+  await flushShell();
+  expect(f.selected()).toEqual([a.id]);
+  expect(f.preview()).toBe(art("a"));
+  f.key("ArrowLeft");
   expect(f.selected()).toEqual([c.id]);
   // A click picks the picture.
   h.item(f.win, b.id).click();
@@ -584,7 +678,10 @@ test("Filmstrip shows the first picture, and Previous and Next wrap like XP", as
     );
   expect(f.selected()).toEqual([b.id]);
   // A new render, such as a new file, keeps the selection and the preview.
-  h.fs.createFile(f.folder.id, "d.png", { content: art("d") });
+  h.fs.createFile(f.folder.id, "d.png", {
+    content: art("d"),
+    contentEncoding: "data-url",
+  });
   await flushShell();
   expect(f.selected()).toEqual([b.id]);
   expect(f.preview()).toBe(art("b"));
@@ -829,6 +926,7 @@ test("an empty Filmstrip and a broken picture leave the preview empty", async ()
 
   const broken = h.fs.createFile(f.folder.id, "broken.png", {
     content: "data:image/png;base64,AAAA",
+    contentEncoding: "data-url",
   });
   await flushShell();
   expect(f.button("next").disabled).toBeFalse();
@@ -841,7 +939,10 @@ test("an empty Filmstrip and a broken picture leave the preview empty", async ()
   );
   expect(h.item(f.win, broken.id)).not.toBeNull();
   // A late error of a picture that is no longer shown changes nothing.
-  const good = h.fs.createFile(f.folder.id, "good.png", { content: ART });
+  const good = h.fs.createFile(f.folder.id, "good.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
   await flushShell();
   h.item(f.win, broken.id).click();
   h.item(f.win, good.id).click();
@@ -888,7 +989,7 @@ test("files show XP's icon for their type", async () => {
 });
 
 test("Explorer gives the focus back to the list after menus, renames and new renders", async () => {
-  const h = await openShell();
+  const h = await openShell({ initialStorage: SHOW_EXTENSIONS });
   const { fs, s } = h;
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "Focus");
   const [a, b, c] = ["a.txt", "b.txt", "c.txt"].map((name) =>
@@ -927,11 +1028,11 @@ test("Explorer gives the focus back to the list after menus, renames and new ren
   key(h.items(win), "F10", { shiftKey: true });
   expect(win.querySelector(".explorer-context-menu")).not.toBeNull();
   key(s.document.activeElement, "Escape");
-  // Shift+F10 on a list with no selection opens a menu with no enabled
-  // command, and Escape still closes it.
+  // Shift+F10 on a list with no selection opens the folder's own menu,
+  // like XP, with the focus on its first item, View. Escape closes it.
   h.items(win).focus();
   key(h.items(win), "F10", { shiftKey: true });
-  expect(focused()).toBe("xp-context-menu explorer-context-menu");
+  expect(focused()).toBe("context-submenu-button");
   key(s.document.activeElement, "Escape");
   expect(win.querySelector(".explorer-context-menu")).toBeNull();
   expect(focused()).toBe(label(h.items(win)));
@@ -1158,4 +1259,525 @@ test("a render that leaves the folder drops an open rename without renaming", as
   await flushShell();
   expect(fs.getNode(file.id).name).toBe("keep.txt");
   expect(win.querySelector(".explorer-rename")).toBeNull();
+});
+
+// Issue #276. Like XP's list view, the arrow keys move the selection in
+// every Explorer view. The icon views go by place, List and Details go by
+// order up and down, and Details does not move with Left and Right. Home
+// and End go to the first and last item. Shift adds an item, and Ctrl
+// moves only the focus.
+test("the arrow keys move the selection in every Explorer view, like XP", async () => {
+  const h = await openShell();
+  const { fs, s } = h;
+  const folder = fs.createFolder(fs.MY_DOCUMENTS, "Keys");
+  for (const name of ["a.txt", "b.txt", "c.txt", "d.txt"])
+    fs.createFile(folder.id, name);
+  await h.open(folder.id);
+  const win = h.explorer();
+  const label = (item) =>
+    item.querySelector(".explorer-item-label b").textContent;
+  const selected = () =>
+    [...win.querySelectorAll(".explorer-item.selected")].map(label);
+  const focused = () => label(s.document.activeElement);
+  const key = async (name, options = {}) => {
+    s.document.activeElement.dispatchEvent(
+      new s.window.KeyboardEvent("keydown", {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      }),
+    );
+    await flushShell();
+  };
+  const click = async (name, options = {}) => {
+    [...win.querySelectorAll(".explorer-item")]
+      .find((item) => label(item) === name)
+      .dispatchEvent(
+        new s.window.MouseEvent("click", { bubbles: true, ...options }),
+      );
+    await flushShell();
+  };
+  // Happy DOM has no layout. `column` and `row` place each item by its
+  // index: the icon views fill rows of two, List fills columns of two,
+  // and Details has one item in each row.
+  const place = (column, row) =>
+    [...win.querySelectorAll(".explorer-item")].forEach((item, index) => {
+      const left = column(index) * 100;
+      const top = row(index) * 50;
+      item.getBoundingClientRect = () => ({
+        left,
+        top,
+        width: 90,
+        height: 40,
+        right: left + 90,
+        bottom: top + 40,
+      });
+    });
+  for (const view of ["tiles", "icons", "thumbnails"]) {
+    await h.viewMenu(win, view);
+    // a b
+    // c d
+    place(
+      (index) => index % 2,
+      (index) => Math.floor(index / 2),
+    );
+    // The list has the focus and no item: the first arrow goes to the
+    // first item.
+    h.items(win).focus();
+    await key("ArrowDown");
+    expect([focused(), selected()]).toEqual(["a", ["a"]]);
+    await key("ArrowRight");
+    expect(selected()).toEqual(["b"]);
+    await key("ArrowDown");
+    expect(selected()).toEqual(["d"]);
+    await key("ArrowLeft");
+    expect(selected()).toEqual(["c"]);
+    await key("ArrowUp");
+    expect(selected()).toEqual(["a"]);
+    // Nothing is to the left of the first item.
+    await key("ArrowLeft");
+    expect([focused(), selected()]).toEqual(["a", ["a"]]);
+    // Shift selects the rectangle from the mark (a) to the item, and the
+    // range replaces the old selection.
+    await key("ArrowRight", { shiftKey: true });
+    expect(selected()).toEqual(["a", "b"]);
+    await key("ArrowDown", { shiftKey: true });
+    expect(selected()).toEqual(["a", "b", "c", "d"]);
+    // From d back to c: the rectangle around a and c skips b.
+    await key("ArrowLeft", { shiftKey: true });
+    expect(selected()).toEqual(["a", "c"]);
+    // Ctrl moves only the focus, and Ctrl+Shift selects like Shift.
+    await key("ArrowRight", { ctrlKey: true });
+    expect([focused(), selected()]).toEqual(["d", ["a", "c"]]);
+    await key("ArrowUp", { ctrlKey: true, shiftKey: true });
+    expect([focused(), selected()]).toEqual(["b", ["a", "b"]]);
+    await key("Home", { shiftKey: true });
+    expect(selected()).toEqual(["a"]);
+    // End moves the mark to d, so Shift+Home selects all four.
+    await key("End");
+    expect(selected()).toEqual(["d"]);
+    await key("Home", { shiftKey: true });
+    expect(selected()).toEqual(["a", "b", "c", "d"]);
+    await key("Home");
+    expect(selected()).toEqual(["a"]);
+  }
+  // A Shift-click uses the same mark and the same rectangle. A Ctrl-click
+  // toggles the item and moves the mark.
+  await click("c");
+  await click("b", { shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c", "d"]);
+  await click("d", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  await click("a", { ctrlKey: true });
+  expect(selected()).toEqual(["a", "c", "d"]);
+  await click("c", { ctrlKey: true });
+  expect(selected()).toEqual(["a", "d"]);
+  // The Ctrl-click made c the mark, also when it cleared c.
+  await click("d", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  // Ctrl+Shift-click adds the range by order from the mark, c, and keeps
+  // the rest of the selection.
+  await click("a", { ctrlKey: true, shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c", "d"]);
+  // It keeps the mark too: Wine's LISTVIEW_LButtonDown since commit
+  // aad0b865. So Shift+click on d selects the rectangle from c.
+  await click("d", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  // Space acts on the focused item, like Wine's LISTVIEW_KeySelection.
+  // Ctrl+Space that clears d keeps the mark, c.
+  const itemOf = (name) =>
+    [...win.querySelectorAll(".explorer-item")].find(
+      (item) => label(item) === name,
+    );
+  itemOf("d").focus();
+  await key(" ", { ctrlKey: true });
+  expect(selected()).toEqual(["c"]);
+  await key(" ", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  // Ctrl+Space that selects b makes b the mark.
+  itemOf("b").focus();
+  await key(" ", { ctrlKey: true });
+  expect(selected()).toEqual(["b", "c", "d"]);
+  itemOf("d").focus();
+  await key(" ", { shiftKey: true });
+  expect(selected()).toEqual(["b", "d"]);
+  // Space selects only the focused item and makes it the mark.
+  itemOf("a").focus();
+  await key(" ");
+  expect(selected()).toEqual(["a"]);
+  await click("d", { shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c", "d"]);
+
+  await h.viewMenu(win, "list");
+  // a c
+  // b d
+  place(
+    (index) => Math.floor(index / 2),
+    (index) => index % 2,
+  );
+  h.item(win, fs.resolvePath(`${fs.getPath(folder.id)}\\b.txt`)).focus();
+  // Up and Down go by order, also into the next column.
+  await key("ArrowDown");
+  expect(selected()).toEqual(["c"]);
+  await key("ArrowDown");
+  await key("ArrowDown");
+  // Down at the last item stays there.
+  expect(selected()).toEqual(["d"]);
+  await key("ArrowUp");
+  expect(selected()).toEqual(["c"]);
+  // Left and Right go to the next column.
+  await key("ArrowLeft");
+  expect(selected()).toEqual(["a"]);
+  await key("ArrowRight");
+  expect(selected()).toEqual(["c"]);
+  await key("ArrowDown");
+  await key("ArrowLeft");
+  expect(selected()).toEqual(["b"]);
+  await key("ArrowRight");
+  expect(selected()).toEqual(["d"]);
+  // Nothing is to the right of the last column.
+  await key("ArrowRight");
+  expect([focused(), selected()]).toEqual(["d", ["d"]]);
+  // Shift selects by order from the mark (d).
+  await key("ArrowUp", { shiftKey: true });
+  await key("ArrowUp", { shiftKey: true });
+  expect(selected()).toEqual(["b", "c", "d"]);
+  await key("ArrowDown", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+  // From c, Left goes to a: the range by order takes b too.
+  await key("ArrowLeft", { shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c", "d"]);
+  // In a rectangle, b and d would be the only items.
+  await click("d");
+  await click("b", { shiftKey: true });
+  expect(selected()).toEqual(["b", "c", "d"]);
+
+  await h.viewMenu(win, "details");
+  place(
+    () => 0,
+    (index) => index,
+  );
+  h.item(win, fs.resolvePath(`${fs.getPath(folder.id)}\\b.txt`)).focus();
+  await key("ArrowDown");
+  expect(selected()).toEqual(["c"]);
+  await key("ArrowDown");
+  await key("ArrowDown");
+  expect(selected()).toEqual(["d"]);
+  await key("ArrowUp");
+  expect(selected()).toEqual(["c"]);
+  // Left and Right only scroll.
+  await key("ArrowLeft");
+  expect([focused(), selected()]).toEqual(["c", ["c"]]);
+  await key("ArrowUp", { shiftKey: true });
+  await key("ArrowUp", { shiftKey: true });
+  expect(selected()).toEqual(["a", "b", "c"]);
+  await key("ArrowDown", { shiftKey: true });
+  expect(selected()).toEqual(["b", "c"]);
+  await key("End", { shiftKey: true });
+  expect(selected()).toEqual(["c", "d"]);
+});
+
+test("Explorer reports picture dimensions in Tiles and Details without replacing ordinary picture icons", async () => {
+  const h = await openShell();
+  const { fs, s } = h;
+  const album = fs.createFolder(fs.MY_DOCUMENTS, "Scans");
+  const picture = fs.createFile(album.id, "photo.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  const create = s.document.createElement.bind(s.document);
+  const loads = [];
+  s.document.createElement = (name, ...options) => {
+    const element = create(name, ...options);
+    if (name === "img") {
+      Object.defineProperties(element, {
+        naturalWidth: { value: 180 },
+        naturalHeight: { value: 110 },
+      });
+      loads.push(element);
+    }
+    return element;
+  };
+  const finishImage = () => {
+    const image = loads.find((element) => element.getAttribute("src") === ART);
+    expect(image).toBeDefined();
+    image.dispatchEvent(new s.window.Event("load"));
+    loads.splice(loads.indexOf(image), 1);
+  };
+  await h.open(album.id);
+  const win = h.explorer();
+  const item = h.item(win, picture.id);
+  expect(item.querySelector(".explorer-item-icon img").src).toEndWith(
+    "/ImageDocument.png",
+  );
+  finishImage();
+  expect(item.querySelector(".explorer-item-label").textContent).toContain(
+    "180 x 110",
+  );
+  item.click();
+  finishImage();
+  const details = win.querySelector(".explorer-details-section");
+  expect(details.textContent).toContain("Dimensions: 180 x 110");
+  await h.viewMenu(win, "icons");
+  expect(
+    h.item(win, picture.id).querySelector(".thumbnail-picture"),
+  ).toBeNull();
+});
+
+test("Explorer uses the embedded icon of an ICO file and keeps other documents on type icons", async () => {
+  const h = await openShell();
+  const folder = h.fs.createFolder(h.fs.MY_DOCUMENTS, "Icons");
+  const payload = "AAABAA==";
+  const icon = h.fs.createFile(folder.id, "custom.ico", {
+    content: "data:application/octet-stream;base64," + payload,
+    contentEncoding: "data-url",
+  });
+  const doc = h.fs.createFile(folder.id, "words.txt", {
+    content: "data:image/x-icon;base64," + payload,
+    contentEncoding: "text",
+  });
+  await h.open(folder.id);
+  const win = h.explorer();
+  const fileIcon = (id) =>
+    h.item(win, id).querySelector(".explorer-item-icon img");
+  expect(fileIcon(icon.id).src).toBe("data:image/x-icon;base64," + payload);
+  expect(fileIcon(doc.id).src).toEndWith("/TextDocument.png");
+  fileIcon(icon.id).dispatchEvent(new h.s.window.Event("error"));
+  expect(fileIcon(icon.id).src).toEndWith("/GenericFile.png");
+});
+
+test("a folder.jpg uses the whole thumbnail cover and falls back if it cannot load", async () => {
+  const h = await openShell();
+  const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Album");
+  const other = ART + "A";
+  const cover = ART + "B";
+  h.fs.createFile(folder.id, "a.png", {
+    content: other,
+    contentEncoding: "data-url",
+  });
+  h.fs.createFile(folder.id, "Folder.JPG", {
+    content: cover,
+    contentEncoding: "data-url",
+  });
+  await h.open(h.fs.MY_PICTURES);
+  const item = h.item(h.explorer(), folder.id);
+  const thumbnail = item.querySelector(".folder-thumbnail");
+  expect(thumbnail.classList.contains("folder-thumbnail-cover")).toBeTrue();
+  const images = () => [...thumbnail.querySelectorAll("img")];
+  expect(images().map((image) => image.getAttribute("src"))).toEqual([cover]);
+  images()[0].dispatchEvent(new h.s.window.Event("error"));
+  expect(thumbnail.classList.contains("folder-thumbnail-cover")).toBeFalse();
+  expect(images().map((image) => image.getAttribute("src"))).toEqual([
+    other,
+    cover,
+  ]);
+});
+
+test("Explorer renders TIFF pixels and keeps previous image format support", async () => {
+  const workerUrl = new URL(
+    "../site/apps/core/tiff-preview-worker.js",
+    import.meta.url,
+  );
+  const bundle = await Bun.build({
+    entrypoints: [workerUrl.pathname],
+    format: "iife",
+    plugins: coverageBuildPlugins,
+    target: "browser",
+  });
+  const installWorker = new Function("self", await bundle.outputs[0].text());
+  const workers = [];
+  const h = await openShell({
+    beforeScripts(window) {
+      // Happy DOM cannot load a worker. Run the real entry with a fake scope
+      // and deliver the messages asynchronously in both directions.
+      window.Worker = class {
+        constructor(url, options) {
+          workers.push([url.href, options]);
+          this.scope = {
+            postMessage: (data) =>
+              queueMicrotask(() => this.onmessage({ data })),
+          };
+          installWorker(this.scope);
+        }
+        postMessage(source) {
+          queueMicrotask(() => this.scope.onmessage({ data: source }));
+        }
+      };
+    },
+  });
+  expect(workers).toHaveLength(0);
+  const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Album");
+  const photo = h.fs.createFile(folder.id, "scan.tif", {
+    content: "data:application/octet-stream;base64," + TIFF_2_BY_3_RGB,
+    contentEncoding: "data-url",
+  });
+  const damaged = h.fs.createFile(folder.id, "bad.tiff", {
+    content: "data:image/x-tiff;base64,AAAA",
+    contentEncoding: "data-url",
+  });
+  const webpUrl = "data:image/webp;base64,UklGRg==";
+  const webp = h.fs.createFile(folder.id, "image.webp", {
+    content: webpUrl,
+    contentEncoding: "data-url",
+  });
+  await h.open(folder.id);
+  expect(workers).toEqual([[workerUrl.href, { type: "module" }]]);
+  const win = h.explorer();
+  const image = (file) =>
+    h.item(win, file.id).querySelector(".thumbnail-picture");
+  const png = image(photo).src;
+  expect(png).toStartWith("data:image/png;base64,");
+  const pngBytes = Buffer.from(png.split(",")[1], "base64");
+  expect([pngBytes.readInt32BE(16), pngBytes.readInt32BE(20)]).toEqual([2, 3]);
+  expect(image(damaged)).toBeNull();
+  expect(image(webp).src).toBe(webpUrl);
+
+  const selection = new h.s.window.MouseEvent("contextmenu", { bubbles: true });
+  h.item(win, photo.id).dispatchEvent(selection);
+  const menu = win.querySelector(".explorer-context-menu");
+  expect(menu.querySelector(".context-default").textContent).toBe("Preview");
+  expect(menu.querySelector('[data-command="edit"]')).toBeNull();
+  menu.querySelector('[data-command="preview"]').click();
+  await flushShell();
+  const viewer = h.s.document.querySelector(".picture-viewer-viewport img");
+  expect(viewer.src).toBe(png);
+
+  await h.viewMenu(win, "filmstrip");
+  const click = (file) =>
+    h
+      .item(win, file.id)
+      .dispatchEvent(new h.s.window.MouseEvent("click", { bubbles: true }));
+  const preview = () => win.querySelector(".explorer-filmstrip-preview img");
+  click(photo);
+  await flushShell();
+  expect(preview().src).toBe(png);
+  const before = preview();
+  click(photo);
+  expect(preview()).toBe(before);
+  click(webp);
+  expect(preview().src).toBe(webpUrl);
+});
+
+test("Explorer shows the TIFF file icon when workers are unavailable", async () => {
+  const h = await openShell({
+    beforeScripts(window) {
+      window.Worker = undefined;
+    },
+  });
+  const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Album");
+  const photo = h.fs.createFile(folder.id, "scan.tif", {
+    content: `data:image/tiff;base64,${TIFF_2_BY_3_RGB}`,
+    contentEncoding: "data-url",
+  });
+  const png = h.fs.createFile(folder.id, "picture.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  await h.open(folder.id);
+  const win = h.explorer();
+  const icon = h.item(win, photo.id).querySelector(".explorer-item-icon img");
+  expect(icon.classList.contains("thumbnail-picture")).toBeFalse();
+  expect(icon.src).toEndWith("/GenericFile.png");
+  expect(h.item(win, png.id).querySelector(".thumbnail-picture").src).toBe(ART);
+});
+
+test("Explorer previews a picture in the native viewer without editing it", async () => {
+  const h = await openShell();
+  const folder = h.fs.createFolder(h.fs.MY_DOCUMENTS, "Album");
+  const first = h.fs.createFile(folder.id, "first.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  await h.open(folder.id);
+  h.item(h.explorer(), first.id).dispatchEvent(
+    new h.s.window.MouseEvent("dblclick"),
+  );
+  await flushShell();
+  const viewer = h.s.document.querySelector(
+    '.xp-window[data-game="__picture-viewer"]',
+  );
+  const title = () => viewer.querySelector(".title-text").textContent;
+  const viewport = viewer.querySelector(".picture-viewer-viewport");
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  const initial = viewport.querySelector("img");
+  expect(initial.src).toBe(ART);
+  const next = viewer.querySelector('[aria-label="Next Picture"]');
+  const previous = viewer.querySelector('[aria-label="Previous Picture"]');
+  expect(next.disabled).toBeTrue();
+  expect(previous.disabled).toBeTrue();
+  const second = h.fs.createFile(folder.id, "second.png", {
+    content: ART + "A",
+    contentEncoding: "data-url",
+  });
+  await flushShell();
+  expect(next.disabled).toBeFalse();
+  expect(previous.disabled).toBeFalse();
+  viewer.querySelector('[aria-label="Actual Size"]').click();
+  expect(viewport.classList.contains("picture-viewer-actual-size")).toBeTrue();
+  viewer.querySelector('[aria-label="Best Fit"]').click();
+  expect(viewport.classList.contains("picture-viewer-actual-size")).toBeFalse();
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+    }),
+  );
+  expect(title()).toBe("second - Windows Picture and Fax Viewer");
+  initial.dispatchEvent(new h.s.window.Event("error"));
+  expect(viewport.querySelector("img").src).toBe(ART + "A");
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      bubbles: true,
+    }),
+  );
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  previous.click();
+  expect(title()).toBe("second - Windows Picture and Fax Viewer");
+  next.click();
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  viewer.querySelector('[aria-label="Previous Picture"]').click();
+  expect(title()).toBe("second - Windows Picture and Fax Viewer");
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+  );
+  expect(title()).toBe("second - Windows Picture and Fax Viewer");
+  viewport.querySelector("img").dispatchEvent(new h.s.window.Event("error"));
+  expect(viewport.textContent).toBe("No preview available.");
+  await h.fs.remove(second.id);
+  expect(next.disabled).toBeFalse();
+  next.click();
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  expect(next.disabled).toBeTrue();
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+    }),
+  );
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  await h.fs.remove(first.id);
+  const notAPicture = h.fs.createFile(folder.id, "replaced.txt", {
+    content: "text",
+  });
+  const mounted =
+    h.s.window.__openWindowsForTest.get("__picture-viewer").mountedApplication;
+  mounted.openFile(notAPicture);
+  expect(viewport.textContent).toBe("No preview available.");
+  const last = h.fs.createFile(folder.id, "last.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  previous.click();
+  expect(title()).toBe("last - Windows Picture and Fax Viewer");
+  await h.fs.remove(last.id);
+  mounted.openFile(notAPicture);
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+    }),
+  );
+  expect(viewport.textContent).toBe("No preview available.");
 });

@@ -306,6 +306,12 @@ html[data-xp-appearance="silver"],
   --caption-button-y: -147px;
 }
 
+/* A disabled window shows no hover looks or browser tooltips on its controls;
+   the window element itself still catches pointerdown to activate its sheet. */
+.xp-window[aria-disabled="true"] * {
+  pointer-events: none;
+}
+
 .minimize-btn,
 .maximize-btn,
 .restore-btn,
@@ -794,6 +800,110 @@ html:not(.keyboard-cues) .menu-accesskey {
 
 .explorer-menu .menu-shortcut {
   padding-left: 14px;
+}
+
+/* Explorer's right-click menus use the shell popup with XP's label gutter
+   and separate widths for the folder, item, and cascading menus. */
+.explorer-context-menu,
+.explorer-context-menu .context-submenu {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  padding: 2px;
+}
+
+.explorer-context-menu[data-explorer-context="folder"] {
+  min-width: 160px;
+}
+
+.explorer-context-menu[data-explorer-context="item"] {
+  min-width: 121px;
+}
+
+.explorer-context-menu .context-submenu[data-explorer-context="view"] {
+  min-width: 97px;
+}
+
+.explorer-context-menu .context-submenu[data-explorer-context="arrange"] {
+  min-width: 118px;
+}
+
+.explorer-context-menu .context-submenu[data-explorer-context="new"] {
+  min-width: 199px;
+}
+
+html:not([data-xp-appearance="classic"])
+  :is(.explorer-context-menu, .explorer-context-menu .context-submenu) {
+  box-shadow: 2px 2px 3px rgb(0 0 0 / 55%);
+}
+
+html[data-xp-menu-shadows="false"]:not([data-xp-appearance="classic"])
+  :is(.explorer-context-menu, .explorer-context-menu .context-submenu) {
+  box-shadow: none;
+}
+
+.explorer-context-menu button {
+  padding-left: 0;
+}
+
+.explorer-context-menu .context-separator {
+  margin: 3px 1px 5px;
+}
+
+.explorer-context-menu .context-check {
+  position: relative;
+  width: 16px;
+}
+
+.explorer-context-menu
+  [role="menuitemradio"][aria-checked="true"]
+  .context-check {
+  font-size: 0;
+}
+
+.explorer-context-menu
+  [role="menuitemradio"][aria-checked="true"]
+  .context-check::before {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.explorer-context-menu .context-arrow {
+  top: 4px;
+  right: 6px;
+  width: 4px;
+  height: 7px;
+  border: 0;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.explorer-context-menu .context-parent.open > button {
+  background: var(--desktop-menu-highlight, #316ac5);
+  color: var(--desktop-highlight-text, #fff);
+}
+
+.explorer-context-menu .context-submenu[data-explorer-context="new"] button {
+  min-height: 19px;
+}
+
+.explorer-context-menu
+  .context-submenu[data-explorer-context="new"]
+  .context-check {
+  width: 26px;
+}
+
+.explorer-context-menu .context-check img {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
 }
 
 .explorer-menu-arrow {
@@ -1724,6 +1834,12 @@ html:not(.keyboard-cues) .menu-accesskey {
   grid-template-rows: repeat(2, 1fr);
   gap: 2px 3px;
 }
+/* A folder.jpg uses the full folder cover instead of one of the four cells. */
+.folder-thumbnail-cover .folder-thumbnail-pictures {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
 .folder-thumbnail-pictures > span {
   display: flex;
   align-items: center;
@@ -1883,6 +1999,27 @@ html:not(.keyboard-cues) .menu-accesskey {
   height: 42px;
   flex: none;
   object-fit: contain;
+}
+
+/* XP uses the embedded icon at the size for the current view. */
+.explorer-items:is(
+    [data-view="tiles"],
+    [data-view="thumbnails"],
+    [data-view="filmstrip"]
+  )
+  img.explorer-embedded-icon {
+  width: 48px;
+  height: 48px;
+}
+
+.explorer-items[data-view="icons"] img.explorer-embedded-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.explorer-items[data-view="list"] img.explorer-embedded-icon {
+  width: 16px;
+  height: 16px;
 }
 
 .drive-icon {
@@ -2310,4 +2447,93 @@ html[data-xp-menu-transition="scroll"]
   to {
     clip-path: inset(0);
   }
+}
+
+/* The XP picture viewer keeps the picture at its real size when it fits. */
+.xp-picture-viewer {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #ecf0fa;
+}
+
+.picture-viewer-viewport {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  overflow: auto;
+  outline: none;
+}
+
+.picture-viewer-viewport img {
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 100%;
+  outline: 1px solid #000;
+  outline-offset: -1px;
+}
+
+.picture-viewer-actual-size img {
+  max-width: none;
+  max-height: none;
+  margin: auto;
+}
+
+.picture-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 0 7px;
+}
+
+.picture-viewer-toolbar button {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  padding: 1px;
+  border: 1px solid transparent;
+  background: none;
+}
+
+.picture-viewer-toolbar button:hover:not(:disabled),
+.picture-viewer-toolbar button:focus-visible {
+  border-color: #a6b9ce;
+  background: #f8faff;
+}
+
+.picture-viewer-toolbar button:disabled {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+.picture-viewer-toolbar img {
+  width: 16px;
+  height: 16px;
+}
+
+.picture-viewer-separator {
+  width: 1px;
+  height: 15px;
+  background: #c5c2b7;
+}
+
+.picture-viewer-fit::before,
+.picture-viewer-size::before {
+  content: "";
+  width: 11px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 1px solid #566f86;
+  background: #b4d5e7;
+  box-shadow: inset 1px 1px 0 #edf5fb;
+}
+
+.picture-viewer-fit::before {
+  outline: 1px dashed #798394;
+  outline-offset: 2px;
 }

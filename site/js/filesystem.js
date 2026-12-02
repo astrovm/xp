@@ -897,8 +897,8 @@
 
   // ---- File associations ----
 
-  // Handlers are looked up by "app:<appId>" first, then by lowercase
-  // extension (".txt"), then by the "*" wildcard.
+  // Handlers are looked up by lowercase extension (".txt"), then by the
+  // "*" wildcard.
   const registerFileType = (extension, handler) => {
     fileTypeHandlers.set(String(extension).toLowerCase(), handler);
   };
@@ -909,16 +909,16 @@
 
   // Opens an item with its handler. It gives false when no handler opens
   // it, else { folder, result }: result is what the handler gives, such as
-  // the window that opens.
-  const launch = (id) => {
+  // the window that opens. The handler gets the options, such as the
+  // opened callback of START.
+  const launch = (id, options) => {
     const node = requireNode(id);
     const folder = node.type === "folder";
     const handler = folder
       ? folderHandler
-      : (node.app && fileTypeHandlers.get(`app:${node.app}`)) ||
-        fileTypeHandlers.get((node.ext || "").toLowerCase()) ||
+      : fileTypeHandlers.get((node.ext || "").toLowerCase()) ||
         fileTypeHandlers.get("*");
-    return handler ? { folder, result: handler(node) } : false;
+    return handler ? { folder, result: handler(node, options) } : false;
   };
 
   const open = (id) => launch(id) !== false;

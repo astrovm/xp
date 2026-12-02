@@ -130,12 +130,14 @@
   margin: 0;
 }
 
-.taskbar-properties-dialog {
+.taskbar-properties-dialog,
+.folder-options-dialog {
   width: min(404px, calc(100vw - 8px));
   height: min(455px, calc(100vh - 8px));
 }
 
-.taskbar-properties-dialog .dlg-body {
+.taskbar-properties-dialog .dlg-body,
+.folder-options-dialog .dlg-body {
   position: relative;
   display: block;
   flex: 1;
@@ -243,14 +245,16 @@
   vertical-align: -2px;
 }
 
-.taskbar-properties-dialog input[type="checkbox"] {
+.taskbar-properties-dialog input[type="checkbox"],
+.folder-options-dialog input[type="checkbox"] {
   position: relative;
   appearance: none;
   border: 1px solid #1f6098;
   background: #fff;
 }
 
-.taskbar-properties-dialog input[type="checkbox"]:checked::after {
+.taskbar-properties-dialog input[type="checkbox"]:checked::after,
+.folder-options-dialog input[type="checkbox"]:checked::after {
   position: absolute;
   top: -4px;
   left: 0;
@@ -379,6 +383,59 @@
 
 .taskbar-classic-customize {
   top: 281px;
+}
+
+/* Folder Options shows only its View tab, with the one setting that the
+   simulation has in its Advanced settings list. */
+.folder-options-label {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+
+.folder-options-advanced {
+  position: absolute;
+  top: 28px;
+  right: 12px;
+  bottom: 44px;
+  left: 12px;
+  overflow: auto;
+  border: 1px solid #7f9db9;
+  background: #fff;
+}
+
+.folder-options-branch,
+.folder-options-setting {
+  display: flex;
+  align-items: center;
+  height: 16px;
+  white-space: nowrap;
+}
+
+.folder-options-branch img {
+  width: 16px;
+  height: 16px;
+  margin: 0 3px 0 1px;
+}
+
+.folder-options-setting {
+  padding-left: 20px;
+}
+
+.folder-options-dialog input[type="checkbox"] {
+  width: 13px;
+  height: 13px;
+  margin: 0 4px 0 0;
+}
+
+.folder-options-restore {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 94px;
+  height: 23px;
+  padding: 0;
+  white-space: nowrap;
 }
 
 .taskbar-properties-buttons {
@@ -1597,6 +1654,13 @@ html:not([data-xp-appearance="classic"]) .dlg-file-folder:hover {
 .dlg-file-name-option.selected {
   background: var(--sys-highlight, #316ac5);
   color: var(--sys-highlight-text, #fff);
+}
+
+/* A dialog's system menu opens below the left end of its title bar. */
+.dlg-system-menu {
+  top: 26px;
+  left: 3px;
+  z-index: 10;
 }
 
 .dlg-file-views-menu {

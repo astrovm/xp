@@ -837,26 +837,28 @@ test("releasing a right-button peek outside Spider's board allows the next drag"
   expect(h.drawnAt(127, 101)).toBe(face("5S"));
 });
 
-test("damaged saves don't open, and odd settings fall back to spider.exe's", async () => {
-  const bad = [
-    "{",
-    "null",
-    savedGame({ suits: 3 }),
-    savedGame({ seed: "x" }),
-    savedGame({ columns: [] }),
-    savedGame({ columns: Array.from({ length: 10 }, () => "x") }),
-    savedGame({
-      columns: Array.from({ length: 10 }, () => [{ card: 60, up: true }]),
-    }),
-    savedGame({ stock: "x" }),
-    savedGame({ stock: [1, 2, 3] }),
-    savedGame({ stock: Array.from({ length: 10 }, () => 99) }),
-    savedGame({ completed: "x" }),
-    savedGame({ completed: [7] }),
-    savedGame({ moves: "x" }),
-    savedGame({ score: null }),
-  ];
-  for (const save of bad) {
+// Each damaged save loads the whole shell, so each one is a test of its
+// own, with its own time.
+test.each([
+  "{",
+  "null",
+  savedGame({ suits: 3 }),
+  savedGame({ seed: "x" }),
+  savedGame({ columns: [] }),
+  savedGame({ columns: Array.from({ length: 10 }, () => "x") }),
+  savedGame({
+    columns: Array.from({ length: 10 }, () => [{ card: 60, up: true }]),
+  }),
+  savedGame({ stock: "x" }),
+  savedGame({ stock: [1, 2, 3] }),
+  savedGame({ stock: Array.from({ length: 10 }, () => 99) }),
+  savedGame({ completed: "x" }),
+  savedGame({ completed: [7] }),
+  savedGame({ moves: "x" }),
+  savedGame({ score: null }),
+])(
+  "damaged save %# doesn't open, and odd settings fall back to spider.exe's",
+  async (save) => {
     const h = await open({
       settings: { loadAtStart: true, suits: 3, animate: "x" },
       storage: { spiderSavedGame: save },
@@ -864,7 +866,10 @@ test("damaged saves don't open, and odd settings fall back to spider.exe's", asy
     });
     // Without a readable save, Spider starts on Difficulty.
     expect(h.dialogTitle()).toBe("Difficulty");
-  }
+  },
+);
+
+test("damaged settings fall back to spider.exe's", async () => {
   const h = await open({
     storage: { spiderSettings: "{" },
     settings: undefined,

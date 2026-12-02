@@ -14,8 +14,8 @@ const settle = async () => {
   for (let i = 0; i < 4; i++) await flushShell();
 };
 
-async function openCommandPrompt() {
-  const s = await login(await loadShell());
+async function openCommandPrompt(options) {
+  const s = await login(await loadShell(options));
   s.document.getElementById("start-button").click();
   s.document.getElementById("all-programs-button").click();
   const button = (label) =>
@@ -712,7 +712,7 @@ test("the Command Prompt runs programs with paths from its folder, like XP", asy
   expect(
     s.document.querySelector('.xp-window[data-game="__notepad"] .title-text')
       .textContent,
-  ).toBe("foo.txt - Notepad");
+  ).toBe("foo - Notepad");
   // A path that starts with "\" is on the drive of the folder.
   await h.enter("cd /d D:\\");
   await h.enter("notepad \\bar");
@@ -1012,11 +1012,11 @@ test("programs take . and .. from the Command Prompt and from Run, like XP", asy
   expect(address()).toBe(fs.getPath(sub.id));
   await closeAll();
   await h.enter("notepad ..\\a.txt");
-  expect(titles()).toContain("a.txt - Notepad");
+  expect(titles()).toContain("a - Notepad");
   await closeAll();
-  // Paint gets the file: the empty file is no picture.
+  // Paint gets the file, and opens the empty file with its name.
   await h.enter("mspaint ..\\p.bmp");
-  expect(lastDialog().textContent).toContain("Paint cannot read this file.");
+  expect(titles()).toContain("p - Paint");
   await closeAll();
   await h.enter("notepad ..\\new");
   lastDialog().querySelector('[data-action="yes"]').click();
@@ -1879,4 +1879,134 @@ test("End Process stops a pause and gives the pasted lines to the cmd under it",
   expect(h.input.disabled).toBeFalse();
   await closeWindow(s, "__notepad");
   expect(h.output.textContent.endsWith("two\n\n")).toBeTrue();
+});
+
+// Issue #276. Like an XP shortcut, a game on the Desktop starts its
+// program: START /WAIT waits until its window closes, and /MAX maximizes
+// it. A game whose window is open already is no new window.
+test("START waits for and maximizes a Desktop game, like an XP shortcut", async () => {
+  const h = await openCommandPrompt();
+  const { s } = h;
+  const fs = s.window.VirtualFS;
+  const name = fs.findByApp("bike-mania")[0].name;
+  await h.enter("cd Desktop");
+  await h.enter(`start /wait "${name}"`);
+  expect(windowOf(s, "bike-mania")).not.toBeNull();
+  expect(h.input.disabled).toBeTrue();
+  await closeWindow(s, "bike-mania");
+  expect(h.input.disabled).toBeFalse();
+  await h.enter(`start /max "${name}"`);
+  const game = windowOf(s, "bike-mania");
+  expect(game.classList.contains("maximized")).toBeTrue();
+  // The open game is no new window: START /WAIT returns at once.
+  await h.enter(`start /wait "${name}"`);
+  expect(h.input.disabled).toBeFalse();
+  expect(windowOf(s, "bike-mania")).toBe(game);
+});
+
+// A shortcut to a system window opens it like a shortcut to a game: START
+// /MAX maximizes the new window, and /WAIT waits for it.
+test("START waits for and maximizes the window of a shortcut to the Recycle Bin or My Computer", async () => {
+  const h = await openCommandPrompt();
+  const { s } = h;
+  const fs = s.window.VirtualFS;
+  fs.createFile(fs.DESKTOP, "Shortcut to Recycle Bin.game", {
+    app: "__recycle-bin",
+  });
+  fs.createFile(fs.DESKTOP, "Shortcut to My Computer.game", {
+    app: "__my-computer",
+  });
+  await h.enter("cd Desktop");
+  await h.enter('start /max "Shortcut to Recycle Bin.game"');
+  await settle();
+  expect(
+    windowOf(s, "__recycle-bin").classList.contains("maximized"),
+  ).toBeTrue();
+  await h.enter('start /wait "Shortcut to My Computer.game"');
+  await settle();
+  expect(windowOf(s, "__my-computer")).not.toBeNull();
+  expect(h.input.disabled).toBeTrue();
+  await closeWindow(s, "__my-computer");
+  expect(h.input.disabled).toBeFalse();
+});
+
+// Issue #276. Two STARTs that run before the program has loaded each act
+// only on the window that their own launch opens, like XP's START and the
+// process that it creates.
+test("two quick STARTs act only on their own windows while the program loads", async () => {
+  const h = await openCommandPrompt({ preloadApplications: false });
+  const { s } = h;
+  const maximized = (game) => windowOf(s, game).classList.contains("maximized");
+  // Solitaire has one window: the second START finds the first window, so
+  // its /MAX changes nothing.
+  paste(h, "start sol\r\nstart /max sol\r\n");
+  for (let i = 0; i < 10 && !windowOf(s, "__solitaire"); i++) await settle();
+  await settle();
+  expect(windowOf(s, "__solitaire")).not.toBeNull();
+  expect(maximized("__solitaire")).toBeFalse();
+  // Notepad has one window here too: START /WAIT of the second START does
+  // not wait for the window of the first one.
+  paste(h, "start notepad\r\nstart /wait notepad\r\n");
+  for (let i = 0; i < 10 && !windowOf(s, "__notepad"); i++) await settle();
+  await settle();
+  expect(windowOf(s, "__notepad")).not.toBeNull();
+  expect(h.input.disabled).toBeFalse();
+});
+
+// Issue #276. A Command Prompt that closes while START /WAIT waits stops
+// its line and stops listening for the window, which stays open.
+test("a Command Prompt that closes during START /WAIT drops its wait", async () => {
+  const h = await openCommandPrompt();
+  const { s } = h;
+  await h.enter("start /wait notepad");
+  const notepad = windowOf(s, "__notepad");
+  expect(h.input.disabled).toBeTrue();
+  const games = s.window.__openWindowsForTest;
+  const win = games.get("__notepad");
+  expect(win.closeListeners).toHaveLength(1);
+  h.win.querySelector(".close-btn").click();
+  await settle();
+  expect(h.win.isConnected).toBeFalse();
+  expect(notepad.isConnected).toBeTrue();
+  expect(win.closeListeners).toHaveLength(0);
+  // Task Manager that ends the cmd on top drops its wait too.
+  await closeWindow(s, "__notepad");
+  await runBox(s, "cmd");
+  const next = promptIn(s, promptWindows(s)[0]);
+  await next.enter("cmd");
+  await next.enter("start /wait notepad");
+  const other = s.window.__openWindowsForTest.get("__notepad");
+  expect(other.closeListeners).toHaveLength(1);
+  const tm = await openTaskManager(s);
+  tm.querySelector('[data-tm-tab="processes"]').click();
+  tm.querySelector('[data-tm-menu="view"]').click();
+  tm.querySelector('[data-tm-command="refresh"]').click();
+  await settle();
+  [...tm.querySelectorAll(".tm-processes .tm-row")]
+    .find((row) => row.firstElementChild.textContent === "cmd.exe")
+    .click();
+  tm.querySelector('[data-tm-command="end-process"]').click();
+  await settle();
+  await answerDialog(s, "yes");
+  expect(other.closeListeners).toHaveLength(0);
+  expect(next.input.disabled).toBeFalse();
+  expect(windowOf(s, "__notepad")).not.toBeNull();
+});
+
+// Issue #276. XP's Run and cmd open Volume Control as sndvol32. In the XP
+// VM, sndvol32.exe opens at its own size with START /MAX.
+test("Run and cmd open Volume Control as sndvol32, and START /MAX keeps its size", async () => {
+  const h = await openCommandPrompt();
+  const { s } = h;
+  await h.enter("start /max sndvol32");
+  const volume = windowOf(s, "__volume-control");
+  expect(volume).not.toBeNull();
+  expect(volume.classList.contains("maximized")).toBeFalse();
+  await closeWindow(s, "__volume-control");
+  await h.enter("sndvol32.exe");
+  expect(windowOf(s, "__volume-control")).not.toBeNull();
+  expect(h.output.textContent).not.toContain("is not recognized");
+  await closeWindow(s, "__volume-control");
+  await runBox(s, "SNDVOL32");
+  expect(windowOf(s, "__volume-control")).not.toBeNull();
 });

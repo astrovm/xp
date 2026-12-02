@@ -93,6 +93,10 @@
   // their extension, like "ZIP File", and a file without one shows "File".
   const XP_FILE_TYPES = {
     ".bmp": "Bitmap Image",
+    ".cur": "Cursor",
+    ".ico": "Icon",
+    ".tif": "TIF Image",
+    ".tiff": "TIF Image",
     ".game": "Game",
     ".gif": "GIF Image",
     ".jpeg": "JPEG Image",
@@ -268,6 +272,14 @@
   const isAccessKeyPress = (event) =>
     event.altKey && !event.ctrlKey && !event.metaKey && !isAltGr(event);
 
+  // True for Alt+Space, which opens the system menu, like XP. In a text
+  // box on a Mac, Option+Space types a no-break space ("\u00a0"), so it
+  // stays a typed key, as accessKeyOf does for Option letters.
+  const isSystemMenuKey = (event) =>
+    isAccessKeyPress(event) &&
+    (event.key === " " || event.code === "Space") &&
+    !(isApplePlatform() && isEditable(event.target) && event.key === "\u00a0");
+
   // The character that a key types, or "". A plain key and an AltGr key
   // type, like XP. A key with Ctrl, Alt or the Windows key types nothing.
   const typedCharacterOf = (event) => {
@@ -322,6 +334,7 @@
       learnKey,
       learnLayout,
       isAccessKeyPress,
+      isSystemMenuKey,
       typedCharacterOf,
       shortcutKeyOf,
       isComposingKey,
@@ -345,6 +358,8 @@
   // ---- Dialog stack and shared keyboard handling ----
 
   const BASE_Z_INDEX = 9000;
+  // The step of the arrow keys in the Move and Size commands, like XP.
+  const MOVE_STEP = 8;
   const dialogStack = [];
 
   const FOCUSABLE = [
@@ -380,6 +395,12 @@
     takeDialogKeys(dialog);
     return true;
   };
+  // A dialog whose control loses the keys keeps them, like XP. For example,
+  // Apply disables itself after a click, and the keys stay in its dialog.
+  const takeKeysIn = (control) => {
+    const dialog = dialogStack.find((entry) => entry.el.contains(control));
+    return !!dialog && takeDialogKeys(dialog);
+  };
 
   // True while a modal dialog is open: an XP dialog that keeps the keys,
   // or the Log Off or Turn Off Computer dialog. A modeless dialog, such as
@@ -403,6 +424,31 @@
     dialogStack
       .filter((entry) => !entry.modal)
       .forEach((entry) => entry.close());
+  // The dialogs that a window owns, such as its Folder Options.
+  const ownedDialogs = (gameId) =>
+    dialogStack.filter(
+      (entry) => entry.el.parentElement.dataset.owner === gameId,
+    );
+  // Like XP, a window that closes destroys the dialogs that it owns, such as
+  // Folder Options of an Explorer window.
+  const closeOwnedDialogs = (gameId) =>
+    ownedDialogs(gameId).forEach((entry) => entry.close());
+  // Like XP, the dialogs that a window owns hide while the window is
+  // minimized, and show again when it is restored. A dialog that is the
+  // active one when it hides gives the keys away, like a dialog that
+  // closes (show_window with SW_HIDE in Wine's win32u/window.c).
+  const showOwnedDialogs = (gameId, shown) =>
+    ownedDialogs(gameId).forEach((entry) => entry.show(shown));
+  // The dialogs that can take the keys, for the z-order walk of the shell:
+  // the ones that are not hidden.
+  const dialogItems = () =>
+    dialogStack
+      .filter((entry) => !entry.el.parentElement.hidden)
+      .map((entry) => ({
+        el: entry.el,
+        place: entry.place(),
+        giveKeys: () => takeDialogKeys(entry),
+      }));
 
   // Only the dialog that has the keys draws active, like XP. A window or the
   // desktop that takes the keys makes every dialog draw inactive.
@@ -417,6 +463,12 @@
     },
     true,
   );
+  // A click into a game's iframe fires no focusin in the page, only a blur
+  // of the page. The game's window is then the active one, so every dialog
+  // draws inactive too.
+  window.addEventListener("blur", () => {
+    if (document.activeElement.tagName === "IFRAME") showActiveDialog(null);
+  });
 
   // ---- Core primitive ----
 
@@ -626,6 +678,14 @@
   //   closable - false for a gray close button, like XP's Yes/No message
   //              box: the close button, Esc and Alt+F4 do nothing
   //              (default: true)
+  //   owner    - the id of the window that owns the dialog: the dialog
+  //              hides while that window is minimized and closes with it
+  //   disablesOwner - true to disable the owner window while the dialog is
+  //              open, like XP's modal property sheets: a press on the
+  //              window, or its taskbar button, brings up the dialog
+  //   standalone - true for a dialog with no owner, like XP's dialogs of
+  //              another process, such as Folder Options from Control
+  //              Panel: it gives the keys to the next window when it closes
   // Returns { el, body, close, onResult }.
   // XP's "What's This?" help: the title bar ? button arms help mode, and the
   // next click on a control shows its help text. Controls without help get
@@ -693,8 +753,27 @@
     systemMenu = true,
     closable = true,
     owner = null,
+    disablesOwner = false,
+    standalone = false,
+    returnToDesktop = false,
   } = {}) => {
     const previouslyFocused = document.activeElement;
+    // A dialog from a window, a dialog or the desktop gives the keys back
+    // to it. A dialog from the Start menu or the taskbar, such as Run, has
+    // no owner, like XP.
+    const owned =
+      !standalone && !!previouslyFocused.closest(".xp-window, #desktop-icons");
+    // The window that owns the dialog: the one it names, else the one with
+    // the keys at its open.
+    const ownerWindow = standalone
+      ? null
+      : (owner ??
+        previouslyFocused.closest(".xp-window[data-game]")?.dataset.game);
+    // A dialog that a dialog opens, such as the error box of Task
+    // Manager's New Task.
+    const parentDialog = dialogStack.find((entry) =>
+      entry.el.contains(previouslyFocused),
+    );
 
     const overlay = document.createElement("div");
     overlay.className = "xp-dialog-overlay";
@@ -740,55 +819,109 @@
     const raise = () => {
       if (!modal) overlay.style.zIndex = globalThis.nextWindowLayer();
     };
-    el.addEventListener("pointerdown", raise, true);
+    // A press on a dialog makes it the active one, like XP's mouse
+    // activation: its control that had the keys last gets them first. The
+    // control under the pointer, such as OK, then takes them as usual.
+    el.addEventListener(
+      "pointerdown",
+      () => {
+        raise();
+        if (!el.contains(document.activeElement)) takeDialogKeys(dialog);
+      },
+      true,
+    );
     el.addEventListener("focusin", raise);
     if (owner) overlay.dataset.owner = owner;
+    // A modal dialog keeps its owner window as the active one on the
+    // taskbar, but the owner draws inactive, like XP's WM_NCACTIVATE.
+    if (modal && ownerWindow) overlay.dataset.ownerWindow = ownerWindow;
 
     let resultCallback = null;
 
-    // The keys go back to the control that had them. A control that is
-    // gone or hidden, like the item of a closed menu, cannot take them.
-    // Then a modal dialog, a dialog under this one, the active window or
-    // the desktop gets them, like XP. They never stay on the page.
-    const giveKeysBack = () => {
-      // A window that went behind another one while the dialog was open,
-      // such as behind a program that Run started, does not come back to
-      // the top. The window in front has the keys.
-      if (globalThis.XPShell?.keepsKeysForLater(previouslyFocused)) return;
+    // The dialog's place in XP's z-order, as [band, layer]. A dialog that
+    // a topmost window owns, such as Task Manager's, is in the band of the
+    // topmost windows, and so is a dialog that its open dialog owns, like
+    // Wine. A modal dialog is above the others in its band.
+    const place = () => [
+      globalThis.XPShell?.isTopmost(ownerWindow) ||
+      (dialogStack.includes(parentDialog) && parentDialog.place()[0] === 1)
+        ? 1
+        : 0,
+      Number(overlay.style.zIndex),
+    ];
+
+    // Like XP, only a dialog that is the active one when it closes moves
+    // the keys. A dialog that closes while a window or another dialog is
+    // active, such as New Task after the command started a window, leaves
+    // them where they are. The active dialog gives them to its owner, at
+    // the control that had them, or else to the owner window, when it is
+    // still open and not hidden. Else, and for a dialog with no owner, the
+    // next item below it in z-order gets them: a window or a modeless
+    // dialog. A topmost window, such as Task Manager, gets them only when
+    // nothing below can take them. The Start button, and then the desktop,
+    // get them only when there is no such item. This is
+    // activate_other_window of Wine's win32u/window.c. A minimized window
+    // cannot take the keys (can_activate_window).
+    const giveKeysTo = (element) => {
+      const windowId = element.closest(".xp-window[data-game]")?.dataset.game;
       if (
-        previouslyFocused !== document.body &&
-        previouslyFocused.isConnected &&
-        !previouslyFocused.closest("[hidden]")
-      ) {
-        previouslyFocused.focus();
-        if (document.activeElement === previouslyFocused) return;
+        element === document.body ||
+        !element.isConnected ||
+        element.closest("[hidden]") ||
+        (windowId && globalThis.XPShell?.canTakeKeys(windowId) === false)
+      )
+        return false;
+      element.focus();
+      return document.activeElement === element;
+    };
+    const giveKeysBack = (closedPlace) => {
+      // The shell owns Run from Start. Closing it activates the desktop
+      // (Program Manager on XP), even when there are open windows.
+      if (returnToDesktop) {
+        document.getElementById("desktop-icons").focus();
+        return;
       }
-      if (takeKeys()) return;
-      (
-        dialogStack.at(-1)?.defaultButton ||
-        document.querySelector(".xp-window.active:not(.xp-dialog)") ||
-        document.getElementById("desktop-icons")
-      ).focus();
+      if (
+        owned &&
+        (giveKeysTo(previouslyFocused) ||
+          globalThis.XPShell?.giveKeysToWindow(ownerWindow))
+      )
+        return;
+      if (
+        globalThis.XPShell?.giveKeysBelow(closedPlace, dialogItems()) ||
+        giveKeysTo(previouslyFocused)
+      )
+        return;
+      document.getElementById("desktop-icons").focus();
     };
 
     const dialog = {
       el,
       body,
       modal,
+      place,
       lastFocused: null,
       defaultButton: null,
       accessKeys: new Map(),
       onResult(callback) {
         resultCallback = callback;
       },
+      show(shown) {
+        const active = !shown && el.classList.contains("active");
+        overlay.hidden = !shown;
+        if (active) giveKeysBack(place());
+      },
       close(result = null) {
         if (!dialogStack.includes(dialog)) return;
+        const active = el.classList.contains("active");
+        const closedPlace = place();
         dialogStack.splice(dialogStack.indexOf(dialog), 1);
         overlay.remove();
+        if (disablesOwner) globalThis.XPShell?.enableWindow(owner);
         if (!dialogStack.length) {
           document.removeEventListener("keydown", handleGlobalKeydown, true);
         }
-        giveKeysBack();
+        if (active) giveKeysBack(closedPlace);
         if (resultCallback) resultCallback(result);
       },
       cancel: onCancel || (() => dialog.close(null)),
@@ -804,8 +937,17 @@
             e.key === "Meta")
         )
           return;
+        // Alt+Space opens the dialog's own system menu, like XP, never the
+        // menu of its owner window. A dialog with no close button has no
+        // system menu.
+        if (isSystemMenuKey(e)) {
+          e.preventDefault();
+          if (systemMenu) openSystemMenu();
+          return;
+        }
+        // Tab stays in a dialog that blocks a window, like XP.
         if (e.key === "Tab") {
-          if (modal) trapFocus(e);
+          if (modal || disablesOwner) trapFocus(e);
           return;
         }
         // A box with its own Enter and Esc, such as a rename box, keeps
@@ -891,16 +1033,151 @@
       }
     };
 
+    // Moves the dialog in its overlay, inside the edges of the screen.
+    const placeDialog = (left, top) => {
+      const maxLeft = Math.max(0, overlay.clientWidth - el.offsetWidth);
+      const maxTop = Math.max(0, overlay.clientHeight - el.offsetHeight);
+      el.style.left = `${Math.min(Math.max(left, 0), maxLeft)}px`;
+      el.style.top = `${Math.min(Math.max(top, 0), maxTop)}px`;
+    };
+
+    // XP's Move command of the system menu: the arrow keys and the pointer
+    // move the dialog. Enter or a press keeps the new place, and Escape
+    // puts the dialog back. Other keys do nothing until then, like XP's
+    // move loop. The listeners are on the window, so they come before the
+    // dialog's own keys.
+    const startMove = () => {
+      const before = {
+        position: el.style.position,
+        left: el.style.left,
+        top: el.style.top,
+      };
+      dialog.pinPosition();
+      const steps = {
+        ArrowLeft: [-MOVE_STEP, 0],
+        ArrowRight: [MOVE_STEP, 0],
+        ArrowUp: [0, -MOVE_STEP],
+        ArrowDown: [0, MOVE_STEP],
+      };
+      const moveBy = (deltaX, deltaY) =>
+        placeDialog(
+          parseFloat(el.style.left) + deltaX,
+          parseFloat(el.style.top) + deltaY,
+        );
+      let lastPointer = null;
+      const finish = (keep) => {
+        window.removeEventListener("keydown", onKey, true);
+        window.removeEventListener("pointermove", onPointerMove, true);
+        window.removeEventListener("pointerdown", onPointerDown, true);
+        if (!keep) Object.assign(el.style, before);
+      };
+      const onKey = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key in steps) moveBy(...steps[event.key]);
+        else if (/^(Enter|Escape)$/.test(event.key))
+          finish(event.key === "Enter");
+      };
+      const onPointerMove = (event) => {
+        if (lastPointer)
+          moveBy(event.clientX - lastPointer.x, event.clientY - lastPointer.y);
+        lastPointer = { x: event.clientX, y: event.clientY };
+      };
+      const onPointerDown = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(true);
+        swallowPressRelease(event);
+      };
+      window.addEventListener("keydown", onKey, true);
+      window.addEventListener("pointermove", onPointerMove, true);
+      window.addEventListener("pointerdown", onPointerDown, true);
+    };
+
+    // A dialog's system menu has Move and Close, like XP's dialog frames.
+    // Close is gray when the close button is. The menu exists only while
+    // it is open. It closes when the keys leave it, such as after a press
+    // on another window, and else gives them back to the control that had
+    // them.
+    const systemCommands = { move: startMove, close: () => dialog.cancel() };
+    const openSystemMenu = () => {
+      const keys = document.activeElement;
+      const menu = document.createElement("div");
+      menu.className = "xp-context-menu dlg-system-menu";
+      menu.setAttribute("role", "menu");
+      [
+        ["move", "&Move"],
+        ["close", "&Close", "Alt+F4"],
+      ].forEach(([command, label, shortcut]) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.setAttribute("role", "menuitem");
+        item.dataset.command = command;
+        item.dataset.accessKey = parseAccessKey(label).key;
+        const check = document.createElement("span");
+        check.className = "context-check";
+        const text = document.createElement("span");
+        text.className = "context-label";
+        appendAccessLabel(text, label);
+        item.append(check, text);
+        if (shortcut) {
+          const separator = document.createElement("span");
+          separator.className = "context-separator";
+          const keysText = document.createElement("span");
+          keysText.className = "context-shortcut";
+          keysText.textContent = shortcut;
+          item.append(keysText);
+          item.classList.add("context-default");
+          item.disabled = !closable;
+          menu.append(separator);
+        }
+        item.addEventListener("pointerenter", () => item.focus());
+        item.addEventListener("click", () => {
+          dialog.closePopup();
+          systemCommands[command]();
+        });
+        menu.append(item);
+      });
+      menu.addEventListener("focusout", (event) => {
+        if (!menu.contains(event.relatedTarget)) dialog.closePopup?.();
+      });
+      el.append(menu);
+      const items = () => [...menu.querySelectorAll("button:not(:disabled)")];
+      attachPopup(dialog, menu, menu, {
+        onKeydown: listKeys(
+          items,
+          () => items().indexOf(document.activeElement),
+          (index) => items()[index].focus(),
+          (item) => systemCommands[item.dataset.command](),
+          { letterOf: (item) => item.dataset.accessKey, chooseLetter: true },
+        ),
+        onClose: () => {
+          if (menu.contains(document.activeElement)) keys.focus();
+          menu.remove();
+        },
+      });
+      items()[0].focus();
+    };
+
     if (!dialogStack.length) {
       document.addEventListener("keydown", handleGlobalKeydown, true);
     }
     // The new dialog is active; the ones behind it draw inactive.
     dialogStack.push(dialog);
     showActiveDialog(dialog);
-    // A modal dialog stays above everything. A modeless one lives among the
-    // windows on the desktop.
+    // A modal dialog stays above everything, one layer above the modal
+    // dialogs that are open, so no two of them share a place. A modeless
+    // one lives among the windows on the desktop.
     if (modal) {
-      overlay.style.zIndex = BASE_Z_INDEX + dialogStack.length;
+      overlay.style.zIndex = String(
+        1 +
+          Math.max(
+            BASE_Z_INDEX,
+            ...dialogStack
+              .filter((entry) => entry.modal && entry !== dialog)
+              .map((entry) => Number(entry.el.parentElement.style.zIndex)),
+          ),
+      );
       document.body.appendChild(overlay);
     } else {
       raise();
@@ -913,6 +1190,7 @@
       raise();
       takeDialogKeys(dialog);
     };
+    if (disablesOwner) globalThis.XPShell?.disableWindow(owner, dialog);
 
     // Dialogs start centered. Moving or resizing one pins it at explicit
     // overlay coordinates first, so it does not re-center.
@@ -950,20 +1228,12 @@
       const { overlayRect, dialogRect } = dialog.pinPosition();
       const offsetX = event.clientX - dialogRect.left;
       const offsetY = event.clientY - dialogRect.top;
-      dialog.followPointer(titleBar, event, (moveEvent) => {
-        const maxLeft = Math.max(0, overlay.clientWidth - el.offsetWidth);
-        const maxTop = Math.max(0, overlay.clientHeight - el.offsetHeight);
-        const left = Math.min(
-          Math.max(moveEvent.clientX - overlayRect.left - offsetX, 0),
-          maxLeft,
-        );
-        const top = Math.min(
-          Math.max(moveEvent.clientY - overlayRect.top - offsetY, 0),
-          maxTop,
-        );
-        el.style.left = `${left}px`;
-        el.style.top = `${top}px`;
-      });
+      dialog.followPointer(titleBar, event, (moveEvent) =>
+        placeDialog(
+          moveEvent.clientX - overlayRect.left - offsetX,
+          moveEvent.clientY - overlayRect.top - offsetY,
+        ),
+      );
     });
     return dialog;
   };
@@ -1078,6 +1348,71 @@
     buttons = BUTTON_SETS.yesNo,
   ) =>
     message({ title, text, icon, buttons }).then((result) => result === "yes");
+
+  // Folder Options: "Hide extensions for known file types" is on in a new
+  // XP. It hides the extension of a type with a program, such as ".txt",
+  // and never of a type without one, such as ".xyz". A ".game" file is the
+  // simulation's shortcut, and like XP's ".lnk" it never shows its
+  // extension.
+  const HIDE_EXTENSIONS_KEY = "hideKnownExtensions";
+  const FOLDER_OPTIONS_EVENT = "xp-folder-options-change";
+  // The setting is read once and kept, so Apply works for the session even
+  // when the browser blocks storage.
+  let hideKnownExtensions = null;
+  const hidesKnownExtensions = () => {
+    if (hideKnownExtensions === null) {
+      try {
+        hideKnownExtensions =
+          localStorage.getItem(HIDE_EXTENSIONS_KEY) !== "false";
+      } catch {
+        hideKnownExtensions = true;
+      }
+    }
+    return hideKnownExtensions;
+  };
+  // Explorer and the desktop show the new names at once, like XP.
+  const setHideKnownExtensions = (hide) => {
+    hideKnownExtensions = hide;
+    try {
+      localStorage.setItem(HIDE_EXTENSIONS_KEY, String(hide));
+    } catch {
+      // The setting lasts until the page closes.
+    }
+    document.dispatchEvent(new Event(FOLDER_OPTIONS_EVENT));
+  };
+  // Reset deletes the saved setting, so the kept copy goes too, and the
+  // setting is XP's default again.
+  const forgetFolderOptions = () => {
+    hideKnownExtensions = null;
+    document.dispatchEvent(new Event(FOLDER_OPTIONS_EVENT));
+  };
+  // The extension that a file name hides, or "" when it shows all of it.
+  const hiddenExtension = (name) => {
+    const extension = fs().extractExtension(name);
+    if (!extension) return "";
+    return extension === ".game" ||
+      (isKnownFileType(extension) && hidesKnownExtensions())
+      ? name.slice(name.length - extension.length)
+      : "";
+  };
+  // The name that the shell shows for a file name, like XP's GetFileTitle.
+  const displayFileName = (name) =>
+    name.slice(0, name.length - hiddenExtension(name).length);
+  // The name that the shell shows for an item. A folder shows all of it.
+  const displayName = (node) =>
+    node.type === "file" ? displayFileName(node.name) : node.name;
+  // A rename box shows the name without its hidden extension, and the new
+  // name keeps that extension, like XP. So "notes.txt" typed in the box of
+  // "a.txt" names the file "notes.txt.txt". XP ignores an empty name or
+  // bare device name before it adds the extension. A dotted device name
+  // gets the name-in-use error. A period stays before the hidden extension.
+  const renameBoxText = (node) => displayName(node);
+  const renamedName = (node, value) => {
+    const typed = renameBoxName(value);
+    if (!typed) return null;
+    const extension = node.type === "file" ? hiddenExtension(node.name) : "";
+    return extension ? renameBoxName(value.trimEnd() + extension) : typed;
+  };
 
   // Explorer, the Desktop and the file dialogs check a rename the same way.
   // The name that a rename box gives, like XP: spaces and periods at the end
@@ -1221,6 +1556,74 @@
     return icon;
   };
 
+  // XP uses picture pixels in Thumbnails and Filmstrip, but uses the
+  // embedded icon of .ico and .cur files even in its ordinary icon views.
+  const PREVIEW_PICTURE_TYPES = Object.freeze({
+    ".bmp": "image/bmp",
+    ".dib": "image/bmp",
+    ".gif": "image/gif",
+    ".jfif": "image/jpeg",
+    ".jpe": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".ico": "image/x-icon",
+    ".cur": "image/x-icon",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+  });
+  const dataImageSource = (node, mediaType) => {
+    if (node.contentEncoding === "text") return null;
+    const picture = fs().getPictureUrl(node.id);
+    if (picture || !mediaType) return picture;
+    const data = fs().parseFileDataUrl(node.content);
+    return data?.mediaType === "application/octet-stream"
+      ? `data:${mediaType};base64,${data.payload}`
+      : null;
+  };
+  const pictureFileSource = (node) =>
+    node?.type === "file"
+      ? dataImageSource(node, PREVIEW_PICTURE_TYPES[node.ext])
+      : null;
+  const picturePreviewSource = (node) =>
+    [".ico", ".cur"].includes(node?.ext) ? null : pictureFileSource(node);
+  const embeddedFileIconSource = (node) =>
+    [".ico", ".cur"].includes(node.ext)
+      ? dataImageSource(node, "image/x-icon")
+      : null;
+
+  let decodeTiffPreview;
+  const setTiffPreviewDecoder = (decode) => {
+    decodeTiffPreview = decode;
+  };
+  const previewSources = new WeakMap();
+  const picturePreviewInput = (image) => previewSources.get(image);
+  const loadPicturePreview = (image, source, onError) => {
+    previewSources.set(image, source);
+    image.decoding = "async";
+    if (onError) image.addEventListener("error", onError, { once: true });
+    if (/^data:image\/(?:x-)?tiff?(?:;|,)/i.test(source)) {
+      void decodeTiffPreview(source).then(
+        (png) => {
+          image.src = png;
+        },
+        () => image.dispatchEvent(new Event("error")),
+      );
+    } else image.src = source;
+  };
+
+  const measurePicture = (node, measured) => {
+    const source = picturePreviewSource(node);
+    if (!source) return;
+    const image = document.createElement("img");
+    image.addEventListener(
+      "load",
+      () => measured(`${image.naturalWidth} x ${image.naturalHeight}`),
+      { once: true },
+    );
+    loadPicturePreview(image, source);
+  };
+
   // Folders that show only their own icon in Thumbnails view, like XP.
   const plainThumbnailFolders = () => [
     fs().MY_COMPUTER,
@@ -1231,14 +1634,12 @@
   ];
   // A folder's thumbnail shows its first 4 pictures by name, like XP.
   const FOLDER_PREVIEW_COUNT = 4;
-  const folderPreviewUrls = (folderId) =>
+  const folderPictures = (folderId) =>
     fs()
       .getChildren(folderId)
-      .filter((child) => child.type !== "folder")
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((child) => fs().getPictureUrl(child.id))
-      .filter(Boolean)
-      .slice(0, FOLDER_PREVIEW_COUNT);
+      .map((file) => ({ file, source: picturePreviewSource(file) }))
+      .filter((entry) => entry.source);
 
   // Thumbnails view shows a picture file as the picture itself, scaled to
   // fit the frame, like XP. A folder with pictures shows up to 4 of them on
@@ -1247,46 +1648,48 @@
   const fillThumbnail = (icon, node, createIcon) => {
     if (node.type === "folder") {
       if (plainThumbnailFolders().includes(node.id)) return icon;
-      const urls = folderPreviewUrls(node.id);
-      if (!urls.length) return icon;
+      const entries = folderPictures(node.id);
+      if (!entries.length) return icon;
+      const cover = entries.find(
+        ({ file }) => file.name.toLowerCase() === "folder.jpg",
+      );
+      const regular = entries.slice(0, FOLDER_PREVIEW_COUNT);
       const folder = document.createElement("span");
       folder.className = "folder-thumbnail";
       const pictures = document.createElement("span");
       pictures.className = "folder-thumbnail-pictures";
-      urls.forEach((url) => {
-        const cell = document.createElement("span");
-        const preview = document.createElement("img");
-        preview.alt = "";
-        preview.decoding = "async";
-        // A folder whose previews all fail shows its plain icon.
-        preview.addEventListener(
-          "error",
-          () => {
-            cell.remove();
-            if (!pictures.childElementCount) icon.replaceWith(createIcon(node));
-          },
-          { once: true },
-        );
-        preview.src = url;
-        cell.appendChild(preview);
-        pictures.appendChild(cell);
-      });
+      const show = (photos, isCover) => {
+        folder.classList.toggle("folder-thumbnail-cover", isCover);
+        pictures.replaceChildren();
+        photos.forEach(({ source }) => {
+          const cell = document.createElement("span");
+          const preview = document.createElement("img");
+          preview.alt = "";
+          // An unreadable cover falls back to the folder's other pictures.
+          // Without any readable pictures, the folder keeps its plain icon.
+          loadPicturePreview(preview, source, () => {
+            if (isCover) show(regular, false);
+            else {
+              cell.remove();
+              if (!pictures.childElementCount)
+                icon.replaceWith(createIcon(node));
+            }
+          });
+          cell.appendChild(preview);
+          pictures.appendChild(cell);
+        });
+      };
+      show(cover ? [cover] : regular, !!cover);
       folder.appendChild(pictures);
       icon.replaceChildren(folder);
       return icon;
     }
-    const url = fs().getPictureUrl(node.id);
+    const url = picturePreviewSource(node);
     if (!url) return icon;
     const preview = document.createElement("img");
     preview.className = "thumbnail-picture";
     preview.alt = "";
-    preview.decoding = "async";
-    preview.addEventListener(
-      "error",
-      () => icon.replaceWith(createIcon(node)),
-      { once: true },
-    );
-    preview.src = url;
+    loadPicturePreview(preview, url, () => icon.replaceWith(createIcon(node)));
     icon.replaceChildren(preview);
     return icon;
   };
@@ -1312,8 +1715,14 @@
         return;
       }
 
+      // The title and the name box have the shown name. ReactOS shell32
+      // item_prop.cpp, SHELL_GetCaptionFromDataObject, asks for the
+      // caption with SHGDN_INFOLDER. For the name box, ReactOS
+      // filedefext.cpp uses PathFindFileNameW, but ReactOS does not model
+      // the hide-extensions setting there; Windows shows the name with no
+      // hidden extension, and the Type line names the file type.
       const dialog = createDialog({
-        title: `${node.name} Properties`,
+        title: `${displayName(node)} Properties`,
         onCancel: () => dialog.close("ok"),
       });
       dialog.onResult(resolve);
@@ -1322,7 +1731,7 @@
       header.className = "dlg-props-header";
       const name = document.createElement("span");
       name.className = "dlg-props-name";
-      name.textContent = node.name;
+      name.textContent = displayName(node);
       header.append(createNodeIcon(node), name);
 
       const table = document.createElement("dl");
@@ -1791,6 +2200,7 @@
         "Back",
         "assets/xp/icons/Back.png",
         () => {
+          clearSelectedFile();
           currentFolderId = history.pop();
           renderList();
         },
@@ -1849,7 +2259,7 @@
         input.className = "dlg-file-rename";
         input.dataset.ownKeys = "";
         input.setAttribute("aria-label", "Name");
-        input.value = node.name;
+        input.value = renameBoxText(node);
         list
           .querySelectorAll(".selected")
           .forEach((el) => el.classList.remove("selected"));
@@ -1864,7 +2274,7 @@
         const finish = async (commit, refocus) => {
           if (finished) return;
           finished = true;
-          const name = commit ? renameBoxName(input.value) : null;
+          const name = commit ? renamedName(node, input.value) : null;
           const changed = name !== null && name !== node.name;
           // Like XP, the box keeps the new name while the question shows. No
           // opens the box again with the old name, all selected.
@@ -2013,6 +2423,18 @@
       nameInput.type = "text";
       nameInput.className = "xp-input";
       nameInput.value = initialName;
+      // XP shows the shell label, but Open and Save still act on the exact
+      // file the user picked. Several files can have the same label.
+      let selectedFile = null;
+      const pickFileName = (node) => {
+        const label = displayName(node);
+        selectedFile = { id: node.id, name: node.name, label };
+        nameInput.value = label;
+      };
+      const clearSelectedFile = () => {
+        selectedFile = null;
+      };
+      nameInput.addEventListener("input", clearSelectedFile);
       nameInput.id = "dlg-file-name";
       nameInput.setAttribute("role", "combobox");
       nameInput.setAttribute("aria-autocomplete", "list");
@@ -2047,6 +2469,7 @@
             row.addEventListener("pointerenter", () => highlightName(index));
             row.addEventListener("click", () => {
               dialog.closePopup();
+              clearSelectedFile();
               nameInput.value = name;
             });
             return row;
@@ -2060,6 +2483,7 @@
             () => nameIndex,
             highlightName,
             (row) => {
+              clearSelectedFile();
               nameInput.value = row.textContent;
             },
           ),
@@ -2167,6 +2591,7 @@
       const navigate = (folderId) => {
         if (!folderId || folderId === currentFolderId) return;
         history.push(currentFolderId);
+        clearSelectedFile();
         currentFolderId = folderId;
         renderList();
       };
@@ -2205,6 +2630,25 @@
       const accept = () => {
         // A message box must not open behind a drop-down list.
         dialog.closePopup?.();
+        if (selectedFile && nameInput.value === selectedFile.label) {
+          const node = fs().getNode(selectedFile.id);
+          if (
+            node?.parent !== currentFolderId ||
+            node.name !== selectedFile.name
+          ) {
+            renderList();
+            warn(
+              `Cannot find the "${selectedFile.name}" file.\nSelect a file or type its name and try again.`,
+            );
+            return;
+          }
+          // All Files accepts the picked name as it is. A wildcard can
+          // also reveal files outside a specific output type, as in Paint.
+          const name = activeFilter?.length
+            ? completeName(node.name, activeFilter)
+            : node.name;
+          return finish(currentFolderId, name);
+        }
         const typed = nameInput.value.trim();
         // An empty name is for onAccept to refuse or take.
         if (!typed) return finish(currentFolderId, "");
@@ -2344,7 +2788,7 @@
             item.dataset.nodeId = child.id;
             const label = document.createElement("span");
             label.className = "dlg-file-item-name";
-            label.textContent = child.name;
+            label.textContent = displayName(child);
             item.append(
               view === "thumbnails"
                 ? createThumbnail(child)
@@ -2367,7 +2811,7 @@
                 el.classList.remove("selected");
               });
               item.classList.add("selected");
-              if (child.type === "file") nameInput.value = child.name;
+              if (child.type === "file") pickFileName(child);
             });
             // Like XP, F2 renames the item. A drive and a system folder
             // keep their names.
@@ -2388,7 +2832,7 @@
               if (child.type === "folder") {
                 navigate(child.id);
               } else {
-                nameInput.value = child.name;
+                pickFileName(child);
                 accept();
               }
             });
@@ -2506,10 +2950,10 @@
           existingId: existing ? existing.id : null,
         };
         if (!existing) return result;
-        // Like XP, the question has the dialog's own title.
+        // XP uses the full path here, independent of the display label.
         return message({
           title,
-          text: `${name} already exists.\nDo you want to replace it?`,
+          text: `${fs().getPath(existing.id)} already exists.\nDo you want to replace it?`,
           icon: "warning",
           buttons: BUTTON_SETS.yesNo,
           defaultButton: "no",
@@ -2517,7 +2961,60 @@
       },
     });
 
+  // Ends a system-menu Move or Size press without clicking or opening a
+  // context menu on the control under the pointer (Wine dlls/win32u/defwnd.c).
+  // Swallows the release, click, auxclick, and contextmenu that follow that
+  // pointerdown, once, in the capture phase, and clears on cancel, blur, or
+  // the next press.
+  const swallowPressRelease = (downEvent) => {
+    let released = false;
+    let timer = null;
+    const swallowTypes = ["mousedown", "pointerup", "mouseup", "click"];
+    if (downEvent && downEvent.button !== 0) swallowTypes.push("auxclick");
+    if (
+      downEvent?.button === 2 ||
+      (downEvent?.button === 0 && downEvent?.ctrlKey)
+    ) {
+      swallowTypes.push("contextmenu");
+    }
+    const cancelTypes = ["pointercancel", "pointerdown"];
+    const clear = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      swallowTypes.forEach((type) =>
+        window.removeEventListener(type, stop, true),
+      );
+      cancelTypes.forEach((type) =>
+        window.removeEventListener(type, clear, true),
+      );
+      window.removeEventListener("blur", clear);
+    };
+    const scheduleClear = () => {
+      if (timer === null) timer = setTimeout(clear, 0);
+    };
+    const stop = (event) => {
+      if ((event.type === "click" || event.type === "auxclick") && !released) {
+        clear();
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === "pointerup" || event.type === "mouseup") {
+        released = true;
+        scheduleClear();
+      } else if (event.type === "click") {
+        clear();
+      }
+    };
+    swallowTypes.forEach((type) => window.addEventListener(type, stop, true));
+    cancelTypes.forEach((type) => window.addEventListener(type, clear, true));
+    window.addEventListener("blur", clear);
+  };
+
   return {
+    MOVE_STEP,
     ICONS,
     BUTTON_SETS,
     parseAccessKey,
@@ -2526,10 +3023,15 @@
     learnKey,
     learnLayout,
     isAccessKeyPress,
+    isSystemMenuKey,
+    swallowPressRelease,
     typedCharacterOf,
     shortcutKeyOf,
     isModalOpen,
     closeModelessDialogs,
+    closeOwnedDialogs,
+    showOwnedDialogs,
+    dialogItems,
     isComposingKey,
     ITEM_DRAG_TYPE,
     takesItemDrag,
@@ -2544,9 +3046,19 @@
     isPictureFolder,
     createDialog,
     takeKeys,
+    takeKeysIn,
     showBalloon,
     guardFileName,
     renameBoxName,
+    renameBoxText,
+    renamedName,
+    hidesKnownExtensions,
+    HIDE_EXTENSIONS_KEY,
+    forgetFolderOptions,
+    setHideKnownExtensions,
+    FOLDER_OPTIONS_EVENT,
+    displayFileName,
+    displayName,
     confirmExtensionChange,
     alertRenameError,
     addWhatsThisHelp,
@@ -2558,6 +3070,13 @@
     progress,
     properties,
     setNodeIconFactory,
+    pictureFileSource,
+    picturePreviewSource,
+    embeddedFileIconSource,
+    loadPicturePreview,
+    picturePreviewInput,
+    setTiffPreviewDecoder,
+    measurePicture,
     browseFiles,
     openFile,
     saveFile,

@@ -39,15 +39,17 @@ const applicationContext = (win) => ({
   // folder with the path base. It gives a promise of the new window that
   // the program opens, or of null, or false for a name that is no program.
   runProgram: (name, args, base) =>
-    newWindowOf(() => runNamedProgram(name, args, base)),
+    newWindowOf((opened) => runNamedProgram(name, args, base, opened)),
   // Opens an item with its program, like START and XP's ShellExecuteEx. It
   // gives a promise of the new window that the program opens, or of null,
   // or false when nothing opens the item. A folder opens in Explorer,
   // which is open already, so it gives no new window.
   openItem: (id) =>
-    newWindowOf(() => {
-      const opened = fs.launch(id);
-      return opened && (opened.folder ? Promise.resolve(null) : opened.result);
+    newWindowOf((opened) => {
+      const launched = fs.launch(id, { opened });
+      return (
+        launched && (launched.folder ? Promise.resolve(null) : launched.result)
+      );
     }),
   // Like START /MIN and /MAX, a window that a program opens shows
   // minimized or maximized. Like XP's Calculator, a program that opens
@@ -57,8 +59,9 @@ const applicationContext = (win) => ({
     else if (!other.maximized && !other.application?.window.opensRestored)
       toggleMaximize(other.gameId);
   },
-  // A promise that ends when the window closes, like START /WAIT.
-  whenClosed: (other) => whenWindowCloses(other),
+  // A promise that ends when the window closes, like START /WAIT, or when
+  // the signal of the one that waits aborts.
+  whenClosed: (other, signal) => whenWindowCloses(other, signal),
   // Gives the keys to a control of this window, like XP: only when this
   // window is the active window. Else the window keeps the control for
   // the time that it becomes active again, and stays behind.
@@ -87,7 +90,7 @@ const applicationContext = (win) => ({
   openFile: (options) => XPDialogs.openFile(options),
   saveFile: (options) => XPDialogs.saveFile(options),
   myPictures: fs.MY_PICTURES,
-  pictureUrl: (file) => fs.getPictureUrl(file.id),
+  pictureUrl: (file) => XPDialogs.pictureFileSource(fs.getNode(file.id)),
   // A deleted picture's folder is in the Recycle Bin: Paint then uses My
   // Pictures.
   folderOf: (id) => {
@@ -110,47 +113,69 @@ const applicationContext = (win) => ({
   showMessage: (title, text) => XPDialogs.alert(text, title, "info"),
 });
 
-// The new window of a launch, like the new process of XP's START. A window
-// that was open before, such as Calculator, which has one window here, or
-// Task Manager, is no new window: XP's taskmgr.exe gives the work to the
-// copy that runs. START does not wait for that window or change it. The
-// launch gives its window, a promise of it, or false for nothing to run.
+// The new window of a launch, like the new process of XP's START. The
+// launch gets `opened`, which the opener calls with the window that it
+// makes. A window that was open before, such as Calculator, which has one
+// window here, or Task Manager, is no new window: XP's taskmgr.exe gives
+// the work to the copy that runs. START does not wait for that window or
+// change it. So two quick STARTs of one program each get only their own
+// window, also while the program loads. The launch gives a promise that
+// ends when it is done, or false for nothing to run.
 const newWindowOf = (launch) => {
-  const before = new Set(openWindows.values());
-  const launched = launch();
-  return (
-    launched !== false &&
-    Promise.resolve(launched).then((win) =>
-      win?.gameId && !before.has(win) ? win : null,
+  let made = null;
+  const launched = launch((win) => (made = win));
+  return launched !== false && Promise.resolve(launched).then(() => made);
+};
+
+// The opens of an application whose code loads, by its id. Each open waits
+// for the one before it, also one that comes just after the load ends, so
+// the opens run in the order that they come. Like XP's processes, the
+// first START of a program gets the window that the program opens, and a
+// second START finds that window open.
+const loadingOpens = new Map();
+const waitsForLoad = (id, application) =>
+  !!application.load && (!application.loaded || loadingOpens.has(id));
+// Opens the application after its code loads, in turn. A load that fails
+// shows its error. A session that ends drops the open. It gives a promise
+// of what open gives, or null.
+const openAfterLoad = (id, application, failure, open) => {
+  const launchSession = sessionGeneration;
+  const opening = (loadingOpens.get(id) ?? Promise.resolve())
+    .then(() => application.load())
+    .then(() =>
+      loggedIn && launchSession === sessionGeneration ? open() : null,
     )
-  );
+    .catch((error) => {
+      if (!loggedIn || launchSession !== sessionGeneration) return null;
+      void XPDialogs.alert(
+        error.message || failure,
+        application.title,
+        "error",
+      );
+      return null;
+    });
+  const turn = opening.then(() => {
+    if (loadingOpens.get(id) === turn) loadingOpens.delete(id);
+  });
+  loadingOpens.set(id, turn);
+  return opening;
 };
 
 const openXPProgram = (programId, options = {}) => {
-  let program = window.XPApplicationRegistry.get(programId);
-  if (program.load) {
-    if (!program.loaded) {
-      const launchSession = sessionGeneration;
-      return program
-        .load()
-        .then(() =>
-          loggedIn && launchSession === sessionGeneration
-            ? openXPProgram(programId, options)
-            : null,
-        )
-        .catch((error) => {
-          if (!loggedIn || launchSession !== sessionGeneration) return null;
-          void XPDialogs.alert(
-            error.message ||
-              "The application could not be loaded. Try opening it again.",
-            program.title,
-            "error",
-          );
-          return null;
-        });
-    }
-    program = program.loaded;
-  }
+  const registered = window.XPApplicationRegistry.get(programId);
+  return waitsForLoad(programId, registered)
+    ? openAfterLoad(
+        programId,
+        registered,
+        "The application could not be loaded. Try opening it again.",
+        () => openLoadedProgram(programId, options),
+      )
+    : openLoadedProgram(programId, options);
+};
+
+const openLoadedProgram = (programId, options) => {
+  const registered = window.XPApplicationRegistry.get(programId);
+  const program = registered.loaded || registered;
   // A program with many windows, such as the Command Prompt, opens a new
   // window each time, like XP's new process. Its first window has the id
   // of the program, and the next ones "__command-prompt#2" and up.
@@ -245,6 +270,7 @@ const openXPProgram = (programId, options = {}) => {
   el.querySelector(".window-content").replaceWith(mounted.element);
   document.getElementById("desktop").appendChild(el);
   openWindows.set(windowId, win);
+  options.opened?.(win);
   updateMaximizeButton(win);
   if (fixedSize) {
     el.querySelectorAll(".resize-handle").forEach((handle) => handle.remove());
@@ -268,8 +294,8 @@ window.AstroApplicationHost = Object.freeze({
   installFileAssociations(registry) {
     registry.values().forEach((application) => {
       application.fileTypes?.forEach((extension) => {
-        fs.registerFileType(extension, (file) =>
-          openXPProgram(application.id, { file }),
+        fs.registerFileType(extension, (file, { opened } = {}) =>
+          openXPProgram(application.id, { file, opened }),
         );
       });
     });
@@ -301,12 +327,15 @@ const systemApplicationContext = () => ({
   explorerBack,
   explorerForward,
   EXPLORER_VIEWS,
+  EXPLORER_VIEW_LABELS,
   explorerViewFor,
   fileOps,
   fs,
   navigateExplorer,
   openAboutWindows,
   openControlPanel,
+  openExplorerContextMenu,
+  openFolderOptions,
   openDateTimeProperties,
 
   openProjectSettings,
@@ -340,12 +369,18 @@ const systemApplicationContext = () => ({
 // options.folderId opens an Explorer window on that folder instead of the
 // shortcut's own folder, as the first folder of its history. An open window
 // navigates to the folder. options.folders shows the Folders bar, and
-// options.selectId selects that item in the folder.
+// options.selectId selects that item in the folder. options.opened gets
+// the window when a new one opens. A window that its Folder Options
+// disables takes no input, so it keeps its folder and only comes up with
+// its sheet. XP opens a new window there (CShellBrowser_CreateInstance in
+// ReactOS's browseui/desktopipc.cpp), but this shell has one Explorer
+// window.
 const openSystemWindow = (shortcutId, options = {}) => {
   const existing = openWindows.get(shortcutId);
   if (existing) {
     restoreWindow(shortcutId);
     focusWindow(shortcutId);
+    if (existing.disabledBy) return existing;
     if (options.folderId) navigateExplorer(existing, options.folderId);
     showExplorerOptions(existing, options);
     return existing;
@@ -353,25 +388,21 @@ const openSystemWindow = (shortcutId, options = {}) => {
 
   const registered = window.XPApplicationRegistry.get(shortcutId);
   if (!registered || registered.kind !== "system") return null;
-  if (registered.load && !registered.loaded) {
-    const launchSession = sessionGeneration;
-    return registered
-      .load()
-      .then(() =>
-        loggedIn && launchSession === sessionGeneration
+  if (waitsForLoad(shortcutId, registered))
+    return openAfterLoad(
+      shortcutId,
+      registered,
+      "The window could not be loaded. Try opening it again.",
+      // An open before this one can have opened the window.
+      () =>
+        openWindows.has(shortcutId)
           ? openSystemWindow(shortcutId, options)
-          : null,
-      )
-      .catch((error) => {
-        if (!loggedIn || launchSession !== sessionGeneration) return null;
-        void XPDialogs.alert(
-          error.message ||
-            "The window could not be loaded. Try opening it again.",
-          registered.title,
-          "error",
-        );
-      });
-  }
+          : openLoadedSystemWindow(shortcutId, registered, options),
+    );
+  return openLoadedSystemWindow(shortcutId, registered, options);
+};
+
+const openLoadedSystemWindow = (shortcutId, registered, options) => {
   const application = registered.loaded || registered;
   const { width: desktopWidth, height: desktopHeight } = getDesktopSize();
   const el = createWindowElement(shortcutId);
@@ -425,6 +456,7 @@ const openSystemWindow = (shortcutId, options = {}) => {
     application,
   };
   openWindows.set(shortcutId, win);
+  options.opened?.(win);
   const context = systemApplicationContext(win);
   const mounted = application.mount(context, {
     application,
@@ -464,13 +496,15 @@ const openDesktopItem = (itemId) => {
   }
 };
 
-// Callers only open games listed in gamesList.
-const openGameWindow = (gameId) => {
+// Callers only open games listed in gamesList. It gives the game's window.
+// opened gets the window when a new one opens, like a shortcut's program
+// for START.
+const openGameWindow = (gameId, opened) => {
   const existing = openWindows.get(gameId);
   if (existing) {
     restoreWindow(gameId);
     focusWindow(gameId);
-    return;
+    return existing;
   }
 
   const game = gamesList[gameId];
@@ -533,6 +567,7 @@ const openGameWindow = (gameId) => {
     volumeSlider: el.querySelector(".volume-slider"),
   };
   openWindows.set(gameId, win);
+  opened?.(win);
   trackGamePlay(gameId);
 
   switch (game.type) {
@@ -549,4 +584,5 @@ const openGameWindow = (gameId) => {
   wireWindowControls(win);
   // Focusing the window also links it in the address hash.
   focusWindow(gameId);
+  return win;
 };

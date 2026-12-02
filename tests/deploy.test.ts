@@ -862,6 +862,69 @@ describe("atomic build", () => {
     );
   });
 
+  test("hashes and precaches the TIFF worker bundle and rejects a broken decoder", async () => {
+    const project = await makeTemporaryDirectory();
+    const sourceDir = join(project, "site");
+    const outputDir = join(project, "dist");
+    await makeSource(sourceDir);
+    const decoder = "apps/core/tiff-preview.js";
+    const client = "apps/core/tiff-preview-client.js";
+    const worker = "apps/core/tiff-preview-worker.js";
+    await writeFiles(sourceDir, {
+      "apps/index.js":
+        'export { createTiffPreviewDecoder } from "./core/tiff-preview-client.js";',
+      [client]: await Bun.file(
+        new URL(`../site/${client}`, import.meta.url),
+      ).text(),
+      [worker]: await Bun.file(
+        new URL(`../site/${worker}`, import.meta.url),
+      ).text(),
+      [decoder]:
+        'export const decodeTiffPreview = async () => "Bundled TIFF preview";',
+    });
+    const options = {
+      sourceDir,
+      outputDir,
+      version: "26.07.28-abcdef0",
+      installRuffle: async (jsDir: string) => writeFiles(jsDir, ruffleRuntime),
+    };
+    await build(options);
+    const files = await fileSnapshot(outputDir);
+    const entry = [...files.keys()].find((path) =>
+      /^apps\/index\.[\w]+\.js$/.test(path),
+    )!;
+    const builtClient = [...files.keys()].find((path) =>
+      /^apps\/core\/tiff-preview-client\.[\w]+\.js$/.test(path),
+    )!;
+    const builtWorker = [...files.keys()].find((path) =>
+      /^apps\/core\/tiff-preview-worker\.[\w]+\.js$/.test(path),
+    )!;
+    expect(files.get(entry)?.toString()).toContain(
+      `./core/${basename(builtClient)}`,
+    );
+    expect(files.get(builtClient)?.toString()).toContain(
+      `new URL("./${basename(builtWorker)}", import.meta.url)`,
+    );
+    expect(files.get(builtWorker)?.toString()).toContain(
+      "Bundled TIFF preview",
+    );
+    expect(
+      [...files.keys()].some((path) =>
+        /^apps\/core\/tiff-preview\./.test(path),
+      ),
+    ).toBeFalse();
+    const serviceWorker = files.get("sw.26.07.28-abcdef0.js")?.toString();
+    expect(serviceWorker).toContain(builtClient);
+    expect(serviceWorker).toContain(builtWorker);
+    await validatePrecacheIntegrity(outputDir);
+
+    await writeFile(join(sourceDir, decoder), 'import "./no-such-codec.js";');
+    await expect(build(options)).rejects.toThrow(
+      "Could not bundle TIFF preview worker",
+    );
+    expect(await Bun.file(join(outputDir, builtWorker)).exists()).toBeTrue();
+  });
+
   test("preserves previous output after a failed build", async () => {
     const project = await makeTemporaryDirectory();
     const source = join(project, "site");

@@ -169,7 +169,7 @@ test("Paint saves new and existing pictures, protects unsaved edits and reports 
     allFiles: false,
   });
   expect(h.writes[0][2]).toStartWith("data:image/bmp;base64,Qk");
-  expect(h.titles.at(-1)).toBe("drawing.bmp - Paint");
+  expect(h.titles.at(-1)).toBe("drawing - Paint");
   // Save As finds the file when it writes, and the Replace answer is the
   // only check, like Notepad's.
   expect(h.writes[0][3]).toEqual({ contentEncoding: "data-url" });
@@ -238,7 +238,7 @@ test("Paint opens valid images, rejects damaged files and respects canceled repl
   const h = await setup();
   await h.command("open");
   expect([h.canvas.width, h.canvas.height]).toEqual([8, 6]);
-  expect(h.titles.at(-1)).toBe("image.png - Paint");
+  expect(h.titles.at(-1)).toBe("image - Paint");
   await h.command("clear-image");
   const rejected = h.mounted.openFile({
     id: "another",
@@ -249,10 +249,10 @@ test("Paint opens valid images, rejects damaged files and respects canceled repl
   expect(await rejected).toBeFalse();
   await h.command("new");
   await h.answer("cancel");
-  expect(h.titles.at(-1)).toBe("image.png - Paint");
+  expect(h.titles.at(-1)).toBe("image - Paint");
   await h.command("open");
   await h.answer("cancel");
-  expect(h.titles.at(-1)).toBe("image.png - Paint");
+  expect(h.titles.at(-1)).toBe("image - Paint");
   await h.command("new");
   await h.answer("no");
   expect(h.titles.at(-1)).toBe("untitled - Paint");
@@ -266,7 +266,7 @@ test("Paint opens valid images, rejects damaged files and respects canceled repl
   await h.mounted.openFile({ id: "empty", name: "empty.png", content: "" });
   expect(h.messages.at(-1)[1]).toContain("Paint cannot read this file");
   await h.mounted.openFile({ id: "other", name: "other.bmp", content: "data" });
-  expect(h.titles.at(-1)).toBe("other.bmp - Paint");
+  expect(h.titles.at(-1)).toBe("other - Paint");
   // Save As keeps the open picture's type when Paint can write it.
   const saves = [];
   h.context.saveFile = async (options) => {
@@ -505,4 +505,22 @@ test("Paint does not open a picture that moved while it asked to save, like XP",
   await h.answer("ok");
   expect(await opening).toBeFalse();
   expect(h.titles.at(-1)).toBe("untitled - Paint");
+});
+
+// XP's Paint is an MFC program: CDocument::SaveModified names the file with
+// AfxGetFileTitle, which calls GetFileTitle. So the question hides a known
+// extension, like the title bar.
+test("Paint's save question names the picture as its title bar does, like XP", async () => {
+  const h = await setup();
+  await h.mounted.openFile({ id: "art", name: "art.png", content: "data" });
+  await flushShell();
+  expect(h.titles.at(-1)).toBe("art - Paint");
+  await h.command("clear-image");
+  await h.command("new");
+  const question = [...h.s.document.querySelectorAll(".xp-dialog")].at(-1);
+  expect(question.querySelector(".dlg-text").textContent).toBe(
+    "Save changes to art?",
+  );
+  await h.answer("cancel");
+  expect(h.titles.at(-1)).toBe("art - Paint");
 });

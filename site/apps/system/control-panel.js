@@ -15,7 +15,7 @@ const CATEGORIES = {
       ["screen-saver", "Choose a screen saver"],
       ["resolution", "Change the screen resolution"],
     ],
-    icons: ["display", "taskbar-properties"],
+    icons: ["display", "folder-options", "taskbar-properties"],
   },
   datetime: {
     title: "Date, Time, Language, and Regional Options",
@@ -30,6 +30,7 @@ const CATEGORIES = {
 const ICONS = {
   "date-time": ["Date and Time", "assets/xp/icons/DateAndTime.png"],
   display: ["Display", "assets/xp/icons/Display.png"],
+  "folder-options": ["Folder Options", "assets/xp/icons/FolderOptions.png"],
   "taskbar-properties": [
     "Taskbar and Start Menu",
     "assets/xp/icons/TaskbarAndStartMenu.png",
@@ -49,6 +50,7 @@ export const createControlPanel = (context) => {
     fs,
     openAboutWindows,
     openDateTimeProperties,
+    openFolderOptions,
     openSearchDialog,
     openSystemWindow,
     openTaskbarProperties,
@@ -222,6 +224,7 @@ export const createControlPanel = (context) => {
       desktop: () => openDisplayTab("desktop"),
       "screen-saver": () => openDisplayTab("saver"),
       resolution: () => openDisplayTab("settings"),
+      "folder-options": () => openFolderOptions(),
       "taskbar-properties": openTaskbarProperties,
       "date-time": openDateTimeProperties,
       back: () => {

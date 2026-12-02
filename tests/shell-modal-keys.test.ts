@@ -6,6 +6,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 
 afterEach(cleanupShells);
@@ -234,7 +235,7 @@ test("a deleted desktop icon gives the keys to the desktop, not to a window", as
 });
 
 test("a desktop rename that Enter or Esc ends leaves the keys on its icon", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const active = () => s.document.activeElement;
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.DESKTOP, "old.txt", { content: "" });
@@ -294,7 +295,7 @@ test("a desktop rename that Enter or Esc ends leaves the keys on its icon", asyn
 });
 
 test("an Explorer rename box lets the shell keys through and commits on close", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.MY_DOCUMENTS, "note.txt", { content: "" });
   const win = await openDocuments(s);
@@ -323,7 +324,7 @@ test("an Explorer rename box lets the shell keys through and commits on close", 
 });
 
 test("Alt and a letter in an Explorer rename box opens the menu and commits, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.MY_DOCUMENTS, "note.txt", { content: "" });
   const win = await openDocuments(s);
@@ -487,7 +488,7 @@ test("a window that takes the keys becomes the active window, with no press", as
 });
 
 test("the Open dialog's list keeps the keys when it is drawn again", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const active = () => s.document.activeElement;
   const fs = s.window.VirtualFS;
   const full = fs.createFolder(fs.MY_DOCUMENTS, "Full");
@@ -634,7 +635,7 @@ test("Alt+Enter shows Properties, never opens the item, and commits a rename box
   };
   desktopIcon(s, note.id).click();
   await press(desktopIcon(s, note.id));
-  expect(dialogTitle()).toBe("note.txt Properties");
+  expect(dialogTitle()).toBe("note Properties");
   expect(s.document.querySelector('.xp-window[data-game="__notepad"]')).toBe(
     null,
   );
@@ -664,7 +665,7 @@ test("Alt+Enter shows Properties, never opens the item, and commits a rename box
   expect(display() === null).toBeTrue();
   desktopIcon(s, note.id).classList.remove("selected");
   await press(desktop);
-  expect(dialogTitle()).toBe("other.txt Properties");
+  expect(dialogTitle()).toBe("other Properties");
   await closeDialog();
   // My Documents shows its Properties too, like XP.
   desktopIcon(s, other.id).classList.remove("selected");
@@ -903,7 +904,7 @@ test("access keys follow the place of the key, by platform and by text box", asy
 // An input method ends its text with Enter or Esc. Those keys belong to the
 // input method, so no text box acts on them.
 test("the Enter and Esc of an input method never end a text box", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const composing = [
     ["Enter", { isComposing: true }],

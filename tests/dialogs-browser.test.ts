@@ -5,6 +5,7 @@ import {
   loadShell,
   login,
   flushShell,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 afterEach(cleanupShells);
 const current = (s) => [...s.document.querySelectorAll(".xp-dialog")].at(-1);
@@ -132,8 +133,9 @@ test("open dialog navigates folders, filters files, validates names and cancels"
   const file = fs.createFile(folder.id, "note.txt", { content: "hello" });
   fs.createFile(folder.id, "hidden.png");
   const p = d.openFile({ startFolder: folder.id, filter: [".txt"] });
-  expect(current(s).textContent).toContain("note.txt");
-  expect(current(s).textContent).not.toContain("hidden.png");
+  // The list hides the extension of a known type, like Explorer.
+  expect(current(s).textContent).toContain("note");
+  expect(current(s).textContent).not.toContain("hidden");
   s.document.getElementById("dlg-file-name").value = "missing";
   key(s, "Enter");
   expect(current(s).textContent).toContain("Cannot find");
@@ -154,7 +156,7 @@ test("open dialog navigates folders, filters files, validates names and cancels"
     current(s).querySelector(".dlg-file-folder-value").textContent,
   ).toContain("Fixture");
   const note = [...current(s).querySelectorAll(".dlg-file-item")].find((x) =>
-    x.textContent.endsWith("note.txt"),
+    x.textContent.endsWith("note"),
   );
   note.click();
   note.dispatchEvent(new s.window.MouseEvent("dblclick"));
@@ -361,7 +363,7 @@ test("properties describe a full Recycle Bin, extensionless files and detached i
 });
 
 test("file dialogs go up, sort folders first and keep typed names for folders", async () => {
-  const s = await login(await loadShell()),
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS })),
     fs = s.window.VirtualFS,
     d = s.window.XPDialogs;
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "Letters");

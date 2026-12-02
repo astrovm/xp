@@ -153,7 +153,7 @@ test("tasks and Details follow the selection", async () => {
 
   item(note.id).click();
   expect(tasks(win)).toEqual(["Rename this file", "Delete this file"]);
-  expect(details(win)[0]).toBe("note.txt");
+  expect(details(win)[0]).toBe("note");
   expect(details(win)[1]).toBe("Text Document");
   expect(details(win)[2]).toContain("Date Modified:");
   expect(details(win)[3]).toBe("Size: 5 bytes");
@@ -169,10 +169,12 @@ test("tasks and Details follow the selection", async () => {
     .find((button) => button.textContent === "Rename this file")
     .click();
   const input = win.querySelector(".explorer-rename");
-  // Like XP, the box selects the whole name, with its extension.
+  // Like XP, the box shows and selects the name without its hidden
+  // extension, and the new name keeps the extension.
+  expect(input.value).toBe("note");
   expect(input.selectionStart).toBe(0);
-  expect(input.selectionEnd).toBe("note.txt".length);
-  input.value = "memo.txt";
+  expect(input.selectionEnd).toBe("note".length);
+  input.value = "memo";
   input.dispatchEvent(new s.window.FocusEvent("blur"));
   await settle();
   expect(fs.getNode(note.id).name).toBe("memo.txt");
@@ -190,7 +192,7 @@ test("tasks and Details follow the selection", async () => {
   await settle();
   expect(
     [...s.document.querySelectorAll(".xp-dialog")].at(-1).textContent,
-  ).toContain("memo.txt");
+  ).toContain("Are you sure you want to send 'memo' to the Recycle Bin?");
   [...s.document.querySelectorAll(".xp-dialog")]
     .at(-1)
     .querySelector('[data-action="yes"]')

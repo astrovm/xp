@@ -4,6 +4,7 @@ import { createControlPanel } from "./control-panel.js";
 export const createSystemRuntime = (context) => {
   const {
     EXPLORER_VIEWS,
+    EXPLORER_VIEW_LABELS,
     XPDialogs,
     canRotatePicture,
     closeGameWindow,
@@ -18,6 +19,8 @@ export const createSystemRuntime = (context) => {
     fs,
     navigateExplorer,
     openAboutWindows,
+    openExplorerContextMenu,
+    openFolderOptions,
 
     openSearchDialog,
     openShellProperties,
@@ -63,15 +66,6 @@ export const createSystemRuntime = (context) => {
       if (!id) return null;
     }
     return id;
-  };
-
-  const EXPLORER_VIEW_LABELS = {
-    filmstrip: "Filmstrip",
-    thumbnails: "Thumbnails",
-    tiles: "Tiles",
-    icons: "Icons",
-    list: "List",
-    details: "Details",
   };
 
   const loadPicture = (url) =>
@@ -445,6 +439,15 @@ export const createSystemRuntime = (context) => {
           renderExplorerSelection(win);
         }
       });
+      // A right-click on the empty part of the list opens the folder's own
+      // menu, like XP. The press before it has cleared the selection.
+      main.addEventListener("contextmenu", (event) => {
+        if (event.target.closest(".explorer-item, .explorer-filmstrip")) return;
+        event.preventDefault();
+        openExplorerContextMenu(win, event.clientX, event.clientY, {
+          background: true,
+        });
+      });
 
       // Rotations of one window run one after another, so each one starts
       // from the picture the last one saved.
@@ -498,7 +501,7 @@ export const createSystemRuntime = (context) => {
       chrome.className = "explorer-chrome";
       chrome.innerHTML = `
         <div class="explorer-menu-row">
-            <div class="explorer-menu-bar" role="menubar"><button data-explorer-menu="file">File</button><button data-explorer-menu="edit">Edit</button><button data-explorer-menu="view">View</button><button data-explorer-menu="help">Help</button></div>
+            <div class="explorer-menu-bar" role="menubar"><button data-explorer-menu="file">File</button><button data-explorer-menu="edit">Edit</button><button data-explorer-menu="view">View</button><button data-explorer-menu="tools">Tools</button><button data-explorer-menu="help">Help</button></div>
             <div class="explorer-brand" aria-hidden="true"><img src="assets/xp/WindowsFlag.png" alt=""></div>
         </div>
         <div class="explorer-toolbar" data-mouse-keeps-focus>
@@ -799,6 +802,9 @@ export const createSystemRuntime = (context) => {
             { label: "Refresh", action: "refresh" },
           ],
 
+          // XP's Tools menu also has the network drive commands and
+          // Synchronize, which the simulation does not have.
+          tools: [{ label: "Folder Options...", action: "folder-options" }],
           // The Views toolbar button.
           views: viewEntries,
           help: [
@@ -880,6 +886,7 @@ export const createSystemRuntime = (context) => {
             if (command === "refresh") renderExplorerItems(win);
 
             if (command === "about-windows") openAboutWindows();
+            if (command === "folder-options") openFolderOptions(win.gameId);
             return;
           }
           const subcommandButton = event.target.closest(

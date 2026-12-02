@@ -45,6 +45,10 @@ const readScript = async (path: string) => {
 export const flushShell = () =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
+// Folder Options with "Hide extensions for known file types" off. Tests of
+// what a rename does to an extension use it, as the XP VM checks did.
+export const SHOW_EXTENSIONS = { hideKnownExtensions: "false" };
+
 export async function loadShell({
   gameLibraryManager,
   initialStorage = {},
@@ -336,11 +340,20 @@ export async function loadShell({
   const script = document.createElement("script");
   script.textContent =
     (await Promise.all(shellScripts.map(readScript))).join("\n") +
-    "\nwindow.__completeBootForTest = finishBootSequence;";
+    "\nwindow.__completeBootForTest = finishBootSequence;" +
+    // The open windows, for tests that check what a window keeps.
+    "\nwindow.__openWindowsForTest = openWindows;";
   document.body.appendChild(script);
 
   const applicationBundle = await Bun.build({
     entrypoints: [new URL("site/apps/index.js", projectDirectory).pathname],
+    // The IIFE cannot supply import.meta.url. Resolve the worker as if its
+    // client were still a standalone module, as it is in the release.
+    define: {
+      "import.meta.url": JSON.stringify(
+        new URL("site/apps/core/tiff-preview-client.js", projectDirectory).href,
+      ),
+    },
     format: "iife",
     plugins: coverageBuildPlugins,
     target: "browser",

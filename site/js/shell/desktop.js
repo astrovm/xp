@@ -9,7 +9,6 @@ const DESKTOP_ICON_METRICS = Object.freeze({
   compact: { width: 60, height: 58, gap: 4, margin: 4 },
 });
 let desktopDragged = false;
-let desktopSelectionAnchor = null;
 // Icons dropped on a folder or the Recycle Bin stay hidden until the move
 // ends, also when the Desktop redraws after each moved item. A moving icon
 // is never part of the selection, so no other drag or command takes it.
@@ -52,7 +51,8 @@ const saveDesktopIconPosition = (icon) => {
 };
 
 const selectDesktopIcon = (desktopId, additive = false) => {
-  if (!additive) desktopSelectionAnchor = desktopId;
+  if (!additive)
+    document.getElementById("desktop-icons").dataset.selectionMark = desktopId;
   document.querySelectorAll(".desktop-icon").forEach((el) => {
     const shouldSelect = el.dataset.desktopId === desktopId;
     el.classList.toggle(
@@ -64,7 +64,10 @@ const selectDesktopIcon = (desktopId, additive = false) => {
   });
 };
 
-const findDesktopIconInDirection = (currentIcon, icons, key) => {
+// The nearest item in the arrow's direction, by place on the screen, like
+// XP's list view in its icon views: the desktop and Explorer's Icons,
+// Tiles, Thumbnails and Filmstrip.
+const findItemInDirection = (currentIcon, icons, key) => {
   const currentRect = currentIcon.getBoundingClientRect();
   const currentX = currentRect.left + currentRect.width / 2;
   const currentY = currentRect.top + currentRect.height / 2;
@@ -83,6 +86,119 @@ const findDesktopIconInDirection = (currentIcon, icons, key) => {
     })
     .filter(({ primary }) => primary > 1)
     .sort((a, b) => a.score - b.score || a.primary - b.primary)[0]?.icon;
+};
+
+// XP's list view keeps a selection mark: the item last selected without
+// Shift, by a click, a Ctrl+click, an arrow key, Home, End, Space or a
+// typed letter. Shift then selects the range from the mark to the item
+// and drops the rest of the selection. Ctrl+Shift with a key does the
+// same, and Ctrl alone moves only the focus. In List and Details the range
+// goes by order. In the icon views it is the items whose top-left corner
+// is inside the rectangle around the mark and the item. Wine comctl32
+// listview.c: LISTVIEW_SetSelection and LISTVIEW_LButtonDown set
+// nSelectionMark, LISTVIEW_KeySelection tests Shift before Ctrl, and
+// LISTVIEW_SetGroupSelection selects the range. The mark is kept on the
+// list element by item id, so it outlives a redraw of the items.
+const selectionMarkId = (item) => item.dataset.nodeId ?? item.dataset.desktopId;
+
+const selectOnlyListItem = (surface, items, item) => {
+  items.forEach((entry) => entry.classList.toggle("selected", entry === item));
+  surface.dataset.selectionMark = selectionMarkId(item);
+};
+
+// Whether the list has a mark among its items.
+const hasSelectionMark = (surface, items) =>
+  items.some(
+    (entry) => selectionMarkId(entry) === surface.dataset.selectionMark,
+  );
+
+// An item that gets the focus becomes the mark when the list has none, so
+// a range starts at the focused item. This covers each way that the
+// shell selects and focuses an item by itself: `explorer /select`,
+// Filmstrip's Previous and Next, a new item and a rename. Wine
+// set_main_item sets nSelectionMark when an item gets LVIS_FOCUSED and
+// the list has no mark, and Wine's test_callback_mask checks this on
+// Windows. A selection with no focus, such as Ctrl+A, keeps the mark.
+const markFocusedListItem = (surface, items, item) => {
+  if (!hasSelectionMark(surface, items))
+    surface.dataset.selectionMark = selectionMarkId(item);
+};
+
+const wireListFocusMark = (surface, selector) =>
+  surface.addEventListener("focusin", (event) => {
+    const item = event.target.closest(selector);
+    if (item)
+      markFocusedListItem(
+        surface,
+        [...surface.querySelectorAll(selector)],
+        item,
+      );
+  });
+
+// The items from the mark to `item`, both included. With no mark, `item`
+// becomes the mark, like Wine's LISTVIEW_SetGroupSelection.
+const selectionRange = (surface, items, item, byOrder) => {
+  const mark =
+    items.find(
+      (entry) => selectionMarkId(entry) === surface.dataset.selectionMark,
+    ) || item;
+  surface.dataset.selectionMark = selectionMarkId(mark);
+  if (byOrder) {
+    const [from, to] = [items.indexOf(mark), items.indexOf(item)].sort(
+      (a, b) => a - b,
+    );
+    return items.slice(from, to + 1);
+  }
+  const a = mark.getBoundingClientRect();
+  const b = item.getBoundingClientRect();
+  const left = Math.min(a.left, b.left);
+  const top = Math.min(a.top, b.top);
+  const right = Math.max(a.right, b.right);
+  const bottom = Math.max(a.bottom, b.bottom);
+  return items.filter((entry) => {
+    if (entry === mark || entry === item) return true;
+    const rect = entry.getBoundingClientRect();
+    return (
+      rect.left >= left &&
+      rect.left < right &&
+      rect.top >= top &&
+      rect.top < bottom
+    );
+  });
+};
+
+// An arrow key, Home, End or Space that moved to `item`, or Space on the
+// focused `item`, with its modifiers. The caller moves the focus. Ctrl
+// with an arrow key moves only the focus. Ctrl+Space toggles the item,
+// and an item that it selects becomes the mark. Wine:
+// LISTVIEW_KeySelection.
+const selectListItemByKey = (surface, items, item, event, byOrder) => {
+  if (event.shiftKey) {
+    const range = selectionRange(surface, items, item, byOrder);
+    items.forEach((entry) =>
+      entry.classList.toggle("selected", range.includes(entry)),
+    );
+  } else if (!event.ctrlKey && !event.metaKey)
+    selectOnlyListItem(surface, items, item);
+  else if (event.key === " " && item.classList.toggle("selected"))
+    surface.dataset.selectionMark = selectionMarkId(item);
+};
+
+// A click on `item`, with its modifiers. Ctrl toggles the item and makes
+// it the mark. Ctrl+Shift adds the range by order to the selection and
+// keeps the mark: Wine's LISTVIEW_LButtonDown since commit aad0b865
+// ("Fix lbutton item selection with Shift+Ctrl"), which says that visual
+// testing on Windows shows no move of the mark.
+const selectListItemByClick = (surface, items, item, event, byOrder) => {
+  const ctrl = event.ctrlKey || event.metaKey;
+  if (ctrl && event.shiftKey)
+    selectionRange(surface, items, item, true).forEach((entry) =>
+      entry.classList.add("selected"),
+    );
+  else if (ctrl) {
+    item.classList.toggle("selected");
+    surface.dataset.selectionMark = selectionMarkId(item);
+  } else selectListItemByKey(surface, items, item, event, byOrder);
 };
 
 const clearDesktopSelection = () => {
@@ -217,6 +333,8 @@ const findDesktopDropTarget = (clientX, clientY, draggedIds) => {
   const refused = topWindow ? { action: "refuse" } : null;
   for (const element of elements) {
     if (topWindow && !topWindow.contains(element)) return refused;
+    if (element.closest?.('.xp-window[aria-disabled="true"]'))
+      return { action: "refuse" };
     const target = element.closest?.(
       "[data-drop-action], [data-drop-destination-id]",
     );
@@ -436,6 +554,7 @@ const wireDesktopIconDrag = (icon) => {
 const wireDesktopSelectionRectangle = () => {
   const container = document.getElementById("desktop-icons");
   const rectangle = document.getElementById("desktop-selection");
+  wireListFocusMark(container, ".desktop-icon");
 
   container.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || event.target !== container) return;
@@ -561,8 +680,7 @@ const buildDesktopIcons = () => {
     (id) => systemShortcuts[id]?.desktop !== false,
   );
   const desktopSort = getDesktopLayoutSettings().sort;
-  const desktopNodeSortName = (node) =>
-    node.ext === ".game" ? node.name.slice(0, -node.ext.length) : node.name;
+  const desktopNodeSortName = (node) => XPDialogs.displayName(node);
   // localeCompare with options builds a new collator on every call.
   const desktopNameCollator = new Intl.Collator(undefined, {
     numeric: true,
@@ -627,28 +745,22 @@ const buildDesktopIcons = () => {
     label.className = "icon-label";
     label.textContent = system
       ? getDesktopSystemNames()[id] || formatGameTitle(id)
-      : node.ext === ".game"
-        ? node.name.slice(0, -node.ext.length)
-        : node.name;
+      : XPDialogs.displayName(node);
 
     icon.append(glyph, label);
     icon.addEventListener("click", (event) => {
       if (!desktopDragged) {
         const additive = event.ctrlKey || event.metaKey;
-        if (event.shiftKey && desktopSelectionAnchor) {
-          const icons = [...container.querySelectorAll(".desktop-icon")];
-          const anchor = icons.findIndex(
-            (item) => item.dataset.desktopId === desktopSelectionAnchor,
+        // The desktop is XP's list view in its icon view.
+        if (event.shiftKey)
+          selectListItemByClick(
+            container,
+            [...container.querySelectorAll(".desktop-icon")],
+            icon,
+            event,
+            false,
           );
-          const current = icons.indexOf(icon);
-          icons.forEach((item, index) =>
-            item.classList.toggle(
-              "selected",
-              index >= Math.min(anchor, current) &&
-                index <= Math.max(anchor, current),
-            ),
-          );
-        } else if (additive) {
+        else if (additive) {
           const wasSelected = icon.dataset.pointerSelected;
           icon.classList.toggle(
             "selected",
@@ -656,6 +768,7 @@ const buildDesktopIcons = () => {
               ? !icon.classList.contains("selected")
               : wasSelected !== "true",
           );
+          container.dataset.selectionMark = id;
         } else selectDesktopIcon(id);
         delete icon.dataset.pointerSelected;
       }
@@ -725,9 +838,9 @@ const beginDesktopRename = (id) => {
   const label = icon.querySelector(".icon-label");
   const input = document.createElement("input");
   input.className = "desktop-rename";
-  input.value = node.name;
+  input.value = XPDialogs.renameBoxText(node);
   input.dataset.desktopId = id;
-  input.dataset.originalName = node.name;
+  input.dataset.originalName = input.value;
   label.replaceWith(input);
   XPDialogs.guardFileName(input);
   input.focus();
@@ -747,7 +860,7 @@ const beginDesktopRename = (id) => {
     if (finished) return;
     finished = true;
     document.removeEventListener("pointerdown", onOutsidePointerDown, true);
-    const name = save ? XPDialogs.renameBoxName(input.value) : null;
+    const name = save ? XPDialogs.renamedName(node, input.value) : null;
     const changed = name !== null && name !== node.name;
     // Like XP, the box keeps the new name while the question shows. No
     // opens the box again with the old name, all selected.
@@ -867,32 +980,43 @@ const reopenDesktopRename = (old) => {
   }
 };
 
-const addDesktopMenuItem = (
+// The desktop and Explorer build their context menus from these items.
+// A radio item, such as a view in the View submenu, shows a bullet when it
+// is the checked one, like XP.
+const addContextMenuItem = (
   menu,
   label,
   action,
-  { disabled = false, checked = false, defaultItem = false } = {},
+  {
+    disabled = false,
+    checked = false,
+    defaultItem = false,
+    radio = false,
+  } = {},
 ) => {
   const button = document.createElement("button");
   button.type = "button";
-  button.role = "menuitem";
   button.dataset.action = action;
   button.disabled = disabled;
   button.classList.toggle("context-default", defaultItem);
-  button.setAttribute("role", checked ? "menuitemcheckbox" : "menuitem");
-  if (checked) button.setAttribute("aria-checked", "true");
+  button.setAttribute(
+    "role",
+    radio ? "menuitemradio" : checked ? "menuitemcheckbox" : "menuitem",
+  );
+  if (checked || radio) button.setAttribute("aria-checked", String(checked));
   const gutter = document.createElement("span");
   gutter.className = "context-check";
   gutter.setAttribute("aria-hidden", "true");
-  gutter.textContent = checked ? "✓" : "";
+  gutter.textContent = checked ? (radio ? "•" : "✓") : "";
   const text = document.createElement("span");
   text.className = "context-label";
   text.textContent = label;
   button.append(gutter, text);
   menu.appendChild(button);
+  return button;
 };
 
-const addDesktopSubmenu = (menu, label, buildItems) => {
+const addContextSubmenu = (menu, label, buildItems, place) => {
   const parent = document.createElement("div");
   parent.className = "context-parent";
   const button = document.createElement("button");
@@ -918,6 +1042,10 @@ const addDesktopSubmenu = (menu, label, buildItems) => {
   const open = () => {
     parent.classList.add("open");
     button.setAttribute("aria-expanded", "true");
+    if (place) {
+      place(parent, child);
+      return;
+    }
     child.style.left = "100%";
     child.style.top = "-2px";
     const rect = child.getBoundingClientRect();
@@ -938,8 +1066,9 @@ const addDesktopSubmenu = (menu, label, buildItems) => {
   parent.addEventListener("pointerenter", open);
   parent.addEventListener("pointerleave", close);
   button.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowRight") {
+    if (event.key === "ArrowRight" || event.key === "Enter") {
       event.preventDefault();
+      event.stopPropagation();
       open();
       child.querySelector("button:not(:disabled)")?.focus();
     }
@@ -956,11 +1085,66 @@ const addDesktopSubmenu = (menu, label, buildItems) => {
   menu.appendChild(parent);
 };
 
-const addDesktopSeparator = (menu) => {
+const addContextSeparator = (menu) => {
   const separator = document.createElement("span");
   separator.className = "context-separator";
   separator.setAttribute("aria-hidden", "true");
   menu.appendChild(separator);
+};
+
+// XP's New submenu puts Folder first and the file types after a separator,
+// by name. Upload from Computer is this site's own way to add files.
+const addNewItemSubmenu = (menu, { place, decorate } = {}) =>
+  addContextSubmenu(
+    menu,
+    "New",
+    (submenu) => {
+      addContextMenuItem(submenu, "Folder", "new-folder");
+      addContextSeparator(submenu);
+      addContextMenuItem(submenu, "Bitmap Image", "new-bitmap");
+      addContextMenuItem(submenu, "Text Document", "new-text");
+      addContextSeparator(submenu);
+      addContextMenuItem(submenu, "Upload from Computer...", "upload");
+      decorate?.(submenu);
+    },
+    place,
+  );
+
+// Makes the item that a New command names in the folder. It returns null
+// for any other command.
+const createNewItem = (folderId, action) => {
+  if (action === "new-folder")
+    return fileOps.createFolder(folderId, "New Folder");
+  if (action === "new-bitmap")
+    return fileOps.createFile(folderId, "New Bitmap Image.bmp");
+  if (action === "new-text")
+    return fileOps.createFile(folderId, "New Text Document.txt");
+  return null;
+};
+
+// Asks for files on the user's computer and copies them into the folder.
+// `done` runs after the copy, also when it fails.
+const uploadIntoFolder = (folderId, done) => {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = true;
+  input.addEventListener(
+    "change",
+    async () => {
+      // Like a drop: a name in use is a question, never a new name.
+      try {
+        await importIntoFolder(folderId, () =>
+          fileOps.importItemsFromFiles(input.files),
+        );
+      } catch (error) {
+        await alertError(error, "The file operation failed.", "File operation");
+      } finally {
+        done();
+      }
+    },
+    { once: true },
+  );
+  input.click();
 };
 
 const renderDesktopContextMenu = (menu, itemId) => {
@@ -974,91 +1158,85 @@ const renderDesktopContextMenu = (menu, itemId) => {
   menu.dataset.itemId = itemId || "";
 
   if (itemId === "__recycle-bin") {
-    addDesktopMenuItem(menu, "Open", "open", { defaultItem: true });
-    addDesktopMenuItem(menu, "Explore", "explore");
-    addDesktopMenuItem(menu, "Empty Recycle Bin", "empty-recycle-bin", {
+    addContextMenuItem(menu, "Open", "open", { defaultItem: true });
+    addContextMenuItem(menu, "Explore", "explore");
+    addContextMenuItem(menu, "Empty Recycle Bin", "empty-recycle-bin", {
       disabled: !fs.getChildren(fs.RECYCLE_BIN).length,
     });
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Create Shortcut", "create-recycle-shortcut");
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Properties", "recycle-properties");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Create Shortcut", "create-recycle-shortcut");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Properties", "recycle-properties");
   } else if (itemId === "__my-computer") {
-    addDesktopMenuItem(menu, "Open", "open", { defaultItem: true });
-    addDesktopMenuItem(menu, "Explore", "explore-my-computer");
-    addDesktopMenuItem(menu, "Search...", "search-my-computer");
+    addContextMenuItem(menu, "Open", "open", { defaultItem: true });
+    addContextMenuItem(menu, "Explore", "explore-my-computer");
+    addContextMenuItem(menu, "Search...", "search-my-computer");
 
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Create Shortcut", "create-computer-shortcut");
-    addDesktopMenuItem(menu, "Delete", "hide-my-computer");
-    addDesktopMenuItem(menu, "Rename", "rename-my-computer");
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Properties", "computer-properties");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Create Shortcut", "create-computer-shortcut");
+    addContextMenuItem(menu, "Delete", "hide-my-computer");
+    addContextMenuItem(menu, "Rename", "rename-my-computer");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Properties", "computer-properties");
   } else if (itemId) {
-    addDesktopMenuItem(menu, "Open", "open");
+    addContextMenuItem(menu, "Open", "open");
     if (
       allFilesystem &&
       selectedFsIds.length === 1 &&
       fileOps.canDownload(itemId)
     )
-      addDesktopMenuItem(menu, "Download to Computer", "download");
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Cut", "cut", { disabled: !movable });
-    addDesktopMenuItem(menu, "Copy", "copy", { disabled: !allFilesystem });
-    addDesktopMenuItem(menu, "Delete", "delete", { disabled: !movable });
-    addDesktopMenuItem(menu, "Rename", "rename", {
+      addContextMenuItem(menu, "Download to Computer", "download");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Cut", "cut", { disabled: !movable });
+    addContextMenuItem(menu, "Copy", "copy", { disabled: !allFilesystem });
+    addContextMenuItem(menu, "Delete", "delete", { disabled: !movable });
+    addContextMenuItem(menu, "Rename", "rename", {
       disabled: !movable || selectedFsIds.length !== 1,
     });
-    addDesktopSeparator(menu);
+    addContextSeparator(menu);
     const selectedIds = getSelectedDesktopIds();
-    addDesktopMenuItem(menu, "Properties", "item-properties", {
+    addContextMenuItem(menu, "Properties", "item-properties", {
       disabled:
         selectedIds.length !== 1 || !desktopPropertiesItem(selectedIds[0]),
     });
   } else {
-    addDesktopSubmenu(menu, "Arrange Icons By", (submenu) => {
-      addDesktopMenuItem(submenu, "Name", "sort-name", {
+    addContextSubmenu(menu, "Arrange Icons By", (submenu) => {
+      addContextMenuItem(submenu, "Name", "sort-name", {
         checked: settings.sort === "name",
       });
-      addDesktopMenuItem(submenu, "Size", "sort-size", {
+      addContextMenuItem(submenu, "Size", "sort-size", {
         checked: settings.sort === "size",
       });
-      addDesktopMenuItem(submenu, "Type", "sort-type", {
+      addContextMenuItem(submenu, "Type", "sort-type", {
         checked: settings.sort === "type",
       });
-      addDesktopMenuItem(submenu, "Modified", "sort-modified", {
+      addContextMenuItem(submenu, "Modified", "sort-modified", {
         checked: settings.sort === "modified",
       });
-      addDesktopSeparator(submenu);
-      addDesktopMenuItem(submenu, "Auto Arrange", "auto-arrange", {
+      addContextSeparator(submenu);
+      addContextMenuItem(submenu, "Auto Arrange", "auto-arrange", {
         checked: settings.autoArrange,
       });
-      addDesktopMenuItem(submenu, "Align to Grid", "align-grid", {
+      addContextMenuItem(submenu, "Align to Grid", "align-grid", {
         checked: settings.alignToGrid,
       });
-      addDesktopSeparator(submenu);
-      addDesktopMenuItem(submenu, "Show Desktop Icons", "show-icons", {
+      addContextSeparator(submenu);
+      addContextMenuItem(submenu, "Show Desktop Icons", "show-icons", {
         checked: settings.showIcons !== false,
       });
     });
-    addDesktopMenuItem(menu, "Refresh", "refresh");
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Paste", "paste", {
+    addContextMenuItem(menu, "Refresh", "refresh");
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Paste", "paste", {
       disabled: !fileOps.canPaste(fs.DESKTOP),
     });
-    addDesktopMenuItem(menu, "Paste Shortcut", "paste-shortcut", {
+    addContextMenuItem(menu, "Paste Shortcut", "paste-shortcut", {
       disabled: true,
     });
-    addDesktopSeparator(menu);
-    addDesktopSubmenu(menu, "New", (submenu) => {
-      addDesktopMenuItem(submenu, "Folder", "new-folder");
-      addDesktopMenuItem(submenu, "Text Document", "new-text");
-      addDesktopMenuItem(submenu, "Bitmap Image", "new-bitmap");
-      addDesktopSeparator(submenu);
-      addDesktopMenuItem(submenu, "Upload from Computer...", "upload");
-    });
-    addDesktopSeparator(menu);
-    addDesktopMenuItem(menu, "Properties", "properties");
+    addContextSeparator(menu);
+    addNewItemSubmenu(menu);
+    addContextSeparator(menu);
+    addContextMenuItem(menu, "Properties", "properties");
   }
 };
 
@@ -1140,48 +1318,13 @@ const setupDesktopContextMenu = () => {
         document.getElementById("desktop-icons").hidden = !showIcons;
       } else if (action === "refresh") {
         refreshDesktop();
-      } else if (
-        action === "new-folder" ||
-        action === "new-text" ||
-        action === "new-bitmap"
-      ) {
-        const node =
-          action === "new-folder"
-            ? await fileOps.createFolder(fs.DESKTOP, "New Folder")
-            : await fileOps.createFile(
-                fs.DESKTOP,
-                action === "new-bitmap"
-                  ? "New Bitmap Image.bmp"
-                  : "New Text Document.txt",
-              );
+      } else if (action.startsWith("new-")) {
+        const node = await createNewItem(fs.DESKTOP, action);
         refreshDesktop();
         selectDesktopIcon(node.id);
         beginDesktopRename(node.id);
       } else if (action === "upload") {
-        const input = document.createElement("input");
-        input.type = "file";
-        input.multiple = true;
-        input.addEventListener(
-          "change",
-          async () => {
-            // Like a drop: a name in use is a question, never a new name.
-            try {
-              await importIntoFolder(fs.DESKTOP, () =>
-                fileOps.importItemsFromFiles(input.files),
-              );
-            } catch (error) {
-              await alertError(
-                error,
-                "The file operation failed.",
-                "File operation",
-              );
-            } finally {
-              refreshDesktop();
-            }
-          },
-          { once: true },
-        );
-        input.click();
+        uploadIntoFolder(fs.DESKTOP, refreshDesktop);
       } else if (action === "paste") {
         pasteIntoFolder(fs.DESKTOP);
       } else if (action === "open") {

@@ -229,6 +229,10 @@ const createMenuBar = (shell, run, panelVisible) => {
 const PICTURE_TYPES = [".bmp", ".dib", ".gif", ".jpg", ".jpeg", ".png"];
 const SAVE_TYPES = PICTURE_TYPES.filter((type) => type !== ".gif");
 
+// The size of a new picture.
+const NEW_WIDTH = 516;
+const NEW_HEIGHT = 384;
+
 const imageFromFile = async (url) => {
   if (!url) throw new Error("No picture data");
   const image = document.createElement("img");
@@ -249,8 +253,8 @@ const mountPaint = (shell, instance) => {
   const root = document.createElement("div");
   root.className = "xp-native-program xp-native-paint";
   const canvas = document.createElement("canvas");
-  canvas.width = 516;
-  canvas.height = 384;
+  canvas.width = NEW_WIDTH;
+  canvas.height = NEW_HEIGHT;
   canvas.className = "paint-canvas";
   canvas.setAttribute("aria-label", "Drawing canvas");
   canvas.tabIndex = 0;
@@ -270,7 +274,10 @@ const mountPaint = (shell, instance) => {
     status: true,
     opaque: true,
   };
-  const setTitle = () => shell.setTitle(`${fileName} - Paint`);
+  // Like XP's GetFileTitle, the title hides a known extension when Folder
+  // Options hide it.
+  const setTitle = () =>
+    shell.setTitle(`${globalThis.XPDialogs.displayFileName(fileName)} - Paint`);
   const updateFileCommandState = () => {
     for (const command of ["wallpaper-tiled", "wallpaper-centered"]) {
       root.querySelector(`[data-paint-command="${command}"]`).disabled =
@@ -419,7 +426,12 @@ const mountPaint = (shell, instance) => {
 
   const loadFile = async (file) => {
     try {
-      engine.replace(await imageFromFile(shell.pictureUrl(file)));
+      // Like XP, an empty file, such as a new Bitmap Image, opens as a new
+      // white picture with the file's name, and Save writes to that file
+      // (ReactOS mspaint dib.cpp: DoLoadImageFile calls InitializeImage for
+      // a main file of size 0).
+      if (file.size === 0) engine.reset(NEW_WIDTH, NEW_HEIGHT);
+      else engine.replace(await imageFromFile(shell.pictureUrl(file)));
       fileId = file.id;
       fileName = file.name;
       savedContent = file.content;
@@ -495,7 +507,10 @@ const mountPaint = (shell, instance) => {
     if (!dirty) return true;
     const answer = await shell.dialogs.message({
       title: "Paint",
-      text: `Save changes to ${fileName}?`,
+      // XP's Paint is an MFC program: CDocument::SaveModified names the
+      // file with AfxGetFileTitle, which calls GetFileTitle, so the name
+      // follows the hide-extensions setting, like the title bar.
+      text: `Save changes to ${globalThis.XPDialogs.displayFileName(fileName)}?`,
       icon: "warning",
       buttons: shell.dialogs.BUTTON_SETS.yesNoCancel,
       defaultButton: "yes",
@@ -506,7 +521,7 @@ const mountPaint = (shell, instance) => {
   const run = async (command) => {
     if (command === "new") {
       if (!(await confirmSaveChanges())) return;
-      engine.reset(516, 384);
+      engine.reset(NEW_WIDTH, NEW_HEIGHT);
       fileId = null;
       fileName = "untitled";
       dirty = false;

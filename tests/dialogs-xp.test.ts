@@ -5,6 +5,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 import { pressAltGr } from "./helpers/keys";
 afterEach(cleanupShells);
@@ -100,7 +101,7 @@ test("the ? button shows What's This help for a control", async () => {
 });
 
 test("file dialogs browse with places, back, the folder list, and file types", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   fs.createFile(fs.MY_DOCUMENTS, "notes.txt", { content: "" });
@@ -471,7 +472,7 @@ test("Look in opens with the mouse or keyboard and steps through folders", async
 });
 
 test("Views switches between XP's five list views", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   fs.createFile(fs.MY_DOCUMENTS, "notes.txt", { content: "hello" });
@@ -563,6 +564,11 @@ test("Views switches between XP's five list views", async () => {
   expect(list.dataset.view).toBe("tiles");
   expect(menu.hidden).toBeTrue();
   expect(s.document.activeElement).toBe(views);
+  // An access key that also starts the name of a view chooses that view.
+  views.click();
+  key(s, "d");
+  expect(list.dataset.view).toBe("details");
+  expect(menu.hidden).toBeTrue();
   choose("Icons");
   // The chosen view stays when the folder changes.
   [...dialog.querySelectorAll(".dlg-file-place")]
@@ -774,13 +780,17 @@ test("a file dialog that accepts an empty name remembers nothing", async () => {
 });
 
 test("Thumbnails view shows pictures, and other items keep their icons", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   const art = "data:image/png;base64,iVBORw0KGgo=";
-  fs.createFile(fs.MY_PICTURES, "art.png", { content: art });
+  fs.createFile(fs.MY_PICTURES, "art.png", {
+    content: art,
+    contentEncoding: "data-url",
+  });
   fs.createFile(fs.MY_PICTURES, "broken.png", {
     content: "data:image/png;base64,AAAA",
+    contentEncoding: "data-url",
   });
   fs.createFile(fs.MY_PICTURES, "notes.txt", { content: "hello" });
   const open = d.openFile({ startFolder: fs.MY_PICTURES });
@@ -855,7 +865,9 @@ test("Save adds the default extension before it looks for a file to replace", as
   };
   const replacing = save("readme");
   await flushShell();
-  expect(current(s).textContent).toContain("readme.txt already exists.");
+  expect(current(s).textContent).toContain(
+    `${fs.getPath(readme.id)} already exists.`,
+  );
   current(s).querySelector('[data-action="yes"]').click();
   expect(await replacing).toEqual({
     parentId: fs.MY_DOCUMENTS,
@@ -929,7 +941,7 @@ test("Open and Save open a folder whose name is typed, like XP", async () => {
 });
 
 test("Save As and Open take patterns, paths and the file system's name rules, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   const sub = fs.createFolder(fs.MY_DOCUMENTS, "Sub");
@@ -1416,7 +1428,7 @@ test("the extension question follows XP's registered file types", async () => {
 });
 
 test("F2 renames a file in the Open and Save As lists, with Explorer's rules", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.MY_DOCUMENTS, "b.txt", { content: "" });
@@ -1490,6 +1502,189 @@ test("F2 renames a file in the Open and Save As lists, with Explorer's rules", a
   expect(current(s).querySelector(".dlg-file-rename")).toBeNull();
   key(s, "Escape");
   expect(await open).toBeNull();
+});
+
+// Native XP shows the display name in both the list and the File name box.
+test("with extensions hidden, the Open and Save As lists rename like Explorer, like XP", async () => {
+  const s = await login(await loadShell());
+  const d = s.window.XPDialogs;
+  const fs = s.window.VirtualFS;
+  const text = fs.createFile(fs.MY_DOCUMENTS, "a.txt", { content: "" });
+  const doc = fs.createFile(fs.MY_DOCUMENTS, "a.doc", { content: "" });
+  fs.createFile(fs.MY_DOCUMENTS, "used.txt", { content: "" });
+  const result = d.saveFile({ startFolder: fs.MY_DOCUMENTS, filter: null });
+  const dialog = current(s);
+  const name = dialog.querySelector("#dlg-file-name");
+  const item = (node) =>
+    dialog.querySelector(`.dlg-file-item[data-node-id="${node.id}"]`);
+  const label = (node) =>
+    item(node).querySelector(".dlg-file-item-name").textContent;
+  const box = () => dialog.querySelector(".dlg-file-rename");
+  const rename = async (value) => {
+    keyOn(s, item(text), "F2");
+    expect(box().value).toBe(fs.getNode(text.id).name.slice(0, -4));
+    box().value = value;
+    key(s, "Enter");
+    await flushShell();
+  };
+  expect([label(text), label(doc)]).toEqual(["a", "a"]);
+  item(doc).click();
+  expect(name.value).toBe("a");
+  item(text).click();
+  expect(name.value).toBe("a");
+  // An empty box keeps the old name, with no message.
+  for (const value of ["", " . ", "con"]) {
+    await rename(value);
+    expect(current(s) === dialog).toBeTrue();
+    expect(fs.getNode(text.id).name).toBe("a.txt");
+  }
+  // A dotted device name and "used" both get XP's text for a name in
+  // use, and the box opens again without the extension.
+  for (const value of ["con.txt", "used"]) {
+    await rename(value);
+    expect(current(s).querySelector(".dlg-text").textContent).toBe(
+      "Cannot rename a: A file with the name you specified already exists. Specify a different file name.",
+    );
+    key(s, "Enter");
+    await flushShell();
+    expect(box().value).toBe("a");
+    key(s, "Escape");
+    await flushShell();
+  }
+  // The typed period stays before the extension, so nothing asks about it.
+  await rename("b.");
+  expect(current(s) === dialog).toBeTrue();
+  expect(fs.getNode(text.id).name).toBe("b..txt");
+  expect(label(text)).toBe("b.");
+  // A double-click opens the item that it names, also next to a.doc.
+  fs.rename(text.id, "a.txt");
+  await flushShell();
+  item(text).dispatchEvent(new s.window.MouseEvent("dblclick"));
+  await flushShell();
+  // The replace question uses the actual file name.
+  expect(current(s).querySelector(".dlg-text").textContent).toBe(
+    `${fs.getPath(text.id)} already exists.\nDo you want to replace it?`,
+  );
+  key(s, "y");
+  expect(await result).toMatchObject({ name: "a.txt", existingId: text.id });
+});
+
+test("Open shows the display name but opens the exact selected file", async () => {
+  const s = await login(await loadShell());
+  const d = s.window.XPDialogs;
+  const fs = s.window.VirtualFS;
+  const text = fs.createFile(fs.MY_DOCUMENTS, "same.txt", { content: "text" });
+  const doc = fs.createFile(fs.MY_DOCUMENTS, "same.doc", { content: "doc" });
+  const noExtension = fs.createFile(fs.MY_DOCUMENTS, "same", {
+    content: "other",
+  });
+  for (const selected of [doc, text]) {
+    const result = d.openFile({ startFolder: fs.MY_DOCUMENTS });
+    const dialog = current(s);
+    dialog.querySelector(`[data-node-id="${selected.id}"]`).click();
+    expect(dialog.querySelector("#dlg-file-name").value).toBe("same");
+    dialog.querySelector('[data-action="accept"]').click();
+    expect((await result).id).toBe(selected.id);
+  }
+  const result = d.openFile({ startFolder: fs.MY_DOCUMENTS });
+  const dialog = current(s);
+  dialog.querySelector(`[data-node-id="${doc.id}"]`).click();
+  const name = dialog.querySelector("#dlg-file-name");
+  name.value = "same";
+  name.dispatchEvent(new s.window.Event("input", { bubbles: true }));
+  dialog.querySelector('[data-action="accept"]').click();
+  expect((await result).id).toBe(noExtension.id);
+});
+
+test("Open keeps the selected file when switching to All Files", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const startFolder = fs.MY_DOCUMENTS;
+  fs.createFile(startFolder, "c", { content: "other" });
+  const text = fs.createFile(startFolder, "c.txt", { content: "selected" });
+  const result = s.window.XPDialogs.openFile({ startFolder, filter: [".txt"] });
+  const dialog = current(s);
+  dialog.querySelector(`[data-node-id="${text.id}"]`).click();
+  const type = dialog.querySelector(".dlg-file-type");
+  type.value = "";
+  type.dispatchEvent(new s.window.Event("change", { bubbles: true }));
+  expect(dialog.querySelector("#dlg-file-name").value).toBe("c");
+  dialog.querySelector('[data-action="accept"]').click();
+  expect((await result).id).toBe(text.id);
+});
+
+test("Save As keeps the output format when a wildcard shows an unsupported file", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const startFolder = fs.MY_DOCUMENTS;
+  const gif = fs.createFile(startFolder, "pic.gif", {
+    content: "original GIF",
+  });
+  const result = s.window.XPDialogs.saveFile({
+    startFolder,
+    filter: [".bmp", ".png"],
+    defaultExtension: ".bmp",
+    allFiles: false,
+  });
+  const dialog = current(s);
+  dialog.querySelector("#dlg-file-name").value = "*.gif";
+  const save = dialog.querySelector('[data-action="accept"]');
+  save.click();
+  dialog.querySelector(`[data-node-id="${gif.id}"]`).click();
+  save.click();
+  await flushShell();
+  expect(dialogs(s).length).toBe(0);
+  expect(await result).toEqual({
+    parentId: startFolder,
+    name: "pic.gif.bmp",
+    existingId: null,
+  });
+});
+
+test("Open does not use a stale picker selection after the file changes", async () => {
+  const s = await login(await loadShell());
+  const d = s.window.XPDialogs;
+  const fs = s.window.VirtualFS;
+  const startFolder = fs.MY_DOCUMENTS;
+  const plain = fs.createFile(startFolder, "same", { content: "plain" });
+  for (const change of [
+    (id) => fs.rename(id, "renamed.txt"),
+    (id) => fs.move(id, fs.MY_PICTURES),
+    (id) => fs.destroy(id),
+  ]) {
+    const file = fs.createFile(startFolder, "same.txt", {
+      content: "selected",
+    });
+    const result = d.openFile({ startFolder });
+    const dialog = current(s);
+    dialog.querySelector(`[data-node-id="${file.id}"]`).click();
+    expect(dialog.querySelector("#dlg-file-name").value).toBe("same");
+    change(file.id);
+    dialog.querySelector('[data-action="accept"]').click();
+    await flushShell();
+    expect(current(s)?.querySelector(".dlg-text")?.textContent).toContain(
+      "same.txt",
+    );
+    key(s, "Enter");
+    await flushShell();
+    expect(current(s)).toBe(dialog);
+    dialog.querySelector(`[data-node-id="${plain.id}"]`).click();
+    dialog.querySelector('[data-action="accept"]').click();
+    expect((await result).id).toBe(plain.id);
+  }
+
+  const file = fs.createFile(startFolder, "same.txt", { content: "selected" });
+  const result = d.openFile({ startFolder });
+  const dialog = current(s);
+  dialog.querySelector(`[data-node-id="${file.id}"]`).click();
+  const field = dialog.querySelector("#dlg-file-name");
+  // A form fill can set a value without an input event.
+  field.value = "typed.txt";
+  const replacement = fs.createFile(startFolder, "typed.txt", {
+    content: "replacement",
+  });
+  dialog.querySelector('[data-action="accept"]').click();
+  expect((await result).id).toBe(replacement.id);
 });
 
 // Like XP's MessageBox, a box with no Cancel answer has a gray close

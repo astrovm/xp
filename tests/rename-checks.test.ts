@@ -1,11 +1,12 @@
 // @ts-nocheck -- XP's checks for a new name: bad characters, names in use and Save As.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   cleanupShells,
   clickStartAction,
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 
 afterEach(cleanupShells);
@@ -113,7 +114,7 @@ const renameOnDesktop = async (s, id) => {
 };
 
 test("a rename box drops the characters that a name cannot have and shows XP's balloon", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "Alpha");
   const win = await openDocuments(s);
@@ -293,7 +294,7 @@ test("an Explorer rename to a name in use shows XP's error and opens the box aga
 });
 
 test("a desktop rename to a name in use shows XP's error and opens the box again", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const first = fs.createFile(fs.DESKTOP, "first.txt", { content: "" });
   fs.createFile(fs.DESKTOP, "second.txt", { content: "" });
@@ -347,7 +348,7 @@ test("Save As refuses a name with a character Windows does not allow", async () 
 
 // The texts below come from Explorer in an XP SP3 virtual machine.
 test("rename boxes act on each refused name like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.MY_DOCUMENTS, "file1.txt", { content: "" });
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "fold");
@@ -423,7 +424,7 @@ test("rename boxes act on each refused name like XP", async () => {
 });
 
 test("a desktop rename box keeps the old name for an empty or device name", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.DESKTOP, "note.txt", { content: "" });
   await settle();
@@ -442,6 +443,106 @@ test("a desktop rename box keeps the old name for an empty or device name", asyn
   expect(dialogs(s).map((dialog) => dialog.text)).toEqual([
     "Cannot rename note: A file with the name you specified already exists. Specify a different file name.",
   ]);
+});
+
+// With XP's default, the box hides the extension of a known type. The new
+// name gets that extension back first, and the checks above go on the
+// whole name after XP ignores a bare DOS device name.
+test("with extensions hidden, rename boxes check the whole new name, like XP", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const file = fs.createFile(fs.MY_DOCUMENTS, "file1.txt", { content: "" });
+  fs.createFile(fs.MY_DOCUMENTS, "other.txt", { content: "" });
+  const icon = fs.createFile(fs.DESKTOP, "note.txt", { content: "" });
+  fs.createFile(fs.DESKTOP, "used.txt", { content: "" });
+  const win = await openDocuments(s);
+  const places = [
+    {
+      node: file,
+      open: () => renameInExplorer(s, win, file.id),
+      box: () => win.querySelector(".explorer-rename"),
+      taken: "other",
+      shown: "file1",
+    },
+    {
+      node: icon,
+      open: () => renameOnDesktop(s, icon.id),
+      box: () => s.document.querySelector(".desktop-rename"),
+      taken: "used",
+      shown: "note",
+    },
+  ];
+  for (const { node, open, box, taken, shown } of places) {
+    const name = node.name;
+    const rename = async (value) => {
+      const input = await open();
+      expect(input.value).toBe(fs.getNode(node.id).name.slice(0, -4));
+      input.value = value;
+      key(s, input, "Enter");
+      await settle();
+    };
+    // An empty box keeps the old name, with no message.
+    for (const value of ["", "  ", ". ", "con", "NUL "]) {
+      await rename(value);
+      expect(dialogs(s)).toEqual([]);
+      expect(fs.getNode(node.id).name).toBe(name);
+    }
+    // A device name and a name in use get XP's text for a name in use,
+    // and the box opens again without the extension.
+    for (const value of ["con.txt", "NUL .txt", taken]) {
+      await rename(value);
+      expect(dialogs(s)).toEqual([
+        {
+          title: "Error Renaming File or Folder",
+          text: `Cannot rename ${shown}: A file with the name you specified already exists. Specify a different file name.`,
+        },
+      ]);
+      await answer(s);
+      expect(box().value).toBe(shown);
+      key(s, box(), "Escape");
+      await settle();
+      expect(fs.getNode(node.id).name).toBe(name);
+    }
+    // XP strips the space but keeps the period before the hidden extension.
+    await rename("renamed. ");
+    expect(dialogs(s)).toEqual([]);
+    expect(fs.getNode(node.id).name).toBe("renamed..txt");
+    await rename("trailing.");
+    expect(dialogs(s)).toEqual([]);
+    expect(fs.getNode(node.id).name).toBe("trailing..txt");
+    await rename("memo.doc");
+    expect(dialogs(s)).toEqual([]);
+    expect(fs.getNode(node.id).name).toBe("memo.doc.txt");
+    fs.rename(node.id, name);
+    await settle();
+    // The shown name with no change keeps the file as it is, with no
+    // message.
+    const renames = spyOn(fs, "rename");
+    await rename(shown);
+    expect(dialogs(s)).toEqual([]);
+    expect(renames).not.toHaveBeenCalled();
+    renames.mockRestore();
+    expect(fs.getNode(node.id).name).toBe(name);
+    // A change of case only renames, and the extension stays.
+    await rename(shown.toUpperCase());
+    expect(dialogs(s)).toEqual([]);
+    expect(fs.getNode(node.id).name).toBe(`${shown.toUpperCase()}.txt`);
+    // A bad character that gets past the box has XP's text, and the file
+    // keeps its name.
+    await rename("a?b");
+    expect(dialogs(s)).toEqual([
+      {
+        title: "Error Renaming File or Folder",
+        text: 'A file name cannot contain any of the following characters:\n\t\\ / : * ? " < > |',
+      },
+    ]);
+    await answer(s);
+    key(s, box(), "Escape");
+    await settle();
+    expect(fs.getNode(node.id).name).toBe(`${shown.toUpperCase()}.txt`);
+    fs.rename(node.id, name);
+    await settle();
+  }
 });
 
 // Like XP, a one-line box takes only the first line of a paste. A file name
@@ -636,7 +737,7 @@ const EXTENSION_QUESTION = {
 };
 
 test("an Explorer rename asks before it changes the extension of a known file type, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const text = fs.createFile(fs.MY_DOCUMENTS, "notes.txt", { content: "" });
   const win = await openDocuments(s);
@@ -699,7 +800,7 @@ test("an Explorer rename asks before it changes the extension of a known file ty
 });
 
 test("a desktop rename asks before it changes the extension of a known file type, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.DESKTOP, "photo.png", { content: "" });
   await settle();
@@ -734,7 +835,7 @@ test("a desktop rename asks before it changes the extension of a known file type
 // In the XP VM, with the extensions shown, every rename box selects the
 // whole name, the extension too.
 test("every rename box selects the whole name with its extension, like XP", async () => {
-  const s = await login(await loadShell());
+  const s = await login(await loadShell({ initialStorage: SHOW_EXTENSIONS }));
   const fs = s.window.VirtualFS;
   const file = fs.createFile(fs.MY_DOCUMENTS, "note.txt", { content: "" });
   const icon = fs.createFile(fs.DESKTOP, "memo.txt", { content: "" });

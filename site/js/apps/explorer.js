@@ -181,6 +181,7 @@ const RUN_PROGRAMS = Object.fromEntries(
     ["notepad", "__notepad"],
     ["pbrush", "__paint"],
     ["pinball", "__pinball"],
+    ["sndvol32", "__volume-control"],
     ["sol", "__solitaire"],
     ["spider", "__spider-solitaire"],
     ["taskmgr", "__task-manager"],
@@ -205,22 +206,25 @@ const runArgumentPath = (args) => /^"([^"]*)"?/.exec(args)?.[1] ?? args;
 
 // Opens a program with the item that its arguments name, like XP. base is
 // the path of the folder that the program starts in. A missing item gets
-// the program's own message.
-const runProgram = (programId, args, base) => {
+// the program's own message. opened gets the window when a new one opens.
+const runProgram = (programId, args, base, opened) => {
   if (programId === "explorer") return runExplorer(args, base);
-  if (programId === "__command-prompt") return runCommandPrompt(args);
+  if (programId === "__command-prompt") return runCommandPrompt(args, opened);
   const path = runArgumentPath(args);
   const application = window.XPApplicationRegistry.get(programId);
-  if (application.kind === "system") return openSystemWindow(programId);
-  if (path && programId === "__notepad") return runNotepad(path, base);
+  if (application.kind === "system")
+    return openSystemWindow(programId, { opened });
+  if (path && programId === "__notepad") return runNotepad(path, base, opened);
   // XP's Hearts takes no arguments. It shows an empty error and does not
   // start.
   if (path && programId === "__hearts")
     return XPDialogs.alert("", "The Microsoft Hearts Network", "error");
   // Calculator and the other games do not use their arguments, like XP.
-  if (!path || programId !== "__paint") return openXPProgram(programId);
+  if (!path || programId !== "__paint")
+    return openXPProgram(programId, { opened });
   const node = findRunNode(path, base);
-  if (node?.type === "file") return openXPProgram(programId, { file: node });
+  if (node?.type === "file")
+    return openXPProgram(programId, { file: node, opened });
   return XPDialogs.alert(
     `${path} was not found.`,
     application.title,
@@ -269,31 +273,34 @@ const runExplorer = (args, base) => {
 
 // XP's cmd opens a new window each time. The window reads its arguments,
 // such as "/c dir" or "/k dir", like cmd.exe.
-const runCommandPrompt = (args) =>
-  openXPProgram("__command-prompt", { arguments: args });
+const runCommandPrompt = (args, opened) =>
+  openXPProgram("__command-prompt", { arguments: args, opened });
 
 // XP's Notepad opens the file. A name with no extension that no file has
 // gets ".txt", like XP: "notepad foo" opens or asks for "foo.txt".
-const runNotepad = (path, base) => {
+const runNotepad = (path, base, opened) => {
   const node = findRunNode(path, base);
-  if (node?.type === "file") return openXPProgram("__notepad", { file: node });
+  if (node?.type === "file")
+    return openXPProgram("__notepad", { file: node, opened });
   const named = path.split("\\").at(-1).includes(".") ? path : `${path}.txt`;
   const file = findRunNode(named, base);
-  if (file?.type === "file") return openXPProgram("__notepad", { file });
-  return createNotepadFile(named, base);
+  if (file?.type === "file")
+    return openXPProgram("__notepad", { file, opened });
+  return createNotepadFile(named, base, opened);
 };
 
 // Runs a program that XP has by its name, such as "notepad" or
 // "winmine.exe", from the folder with the path base. The Command Prompt
-// uses it. It is false for a name that is not a program.
-const runNamedProgram = (name, args, base) => {
+// uses it. It is false for a name that is not a program, else a promise
+// that ends when the program has opened its window, if it opens one.
+// opened gets that window. A message, such as Hearts' error, is no
+// window. Like XP, explorer.exe gives its folder to the Explorer that
+// runs and ends at once, so it has no window.
+const runNamedProgram = (name, args, base, opened) => {
   const programId = RUN_PROGRAMS[name.toLowerCase()];
   if (!programId) return false;
-  // The window that the program opens, if it opens one. A message, such
-  // as Hearts' error, is no window. Like XP, explorer.exe gives its folder
-  // to the Explorer that runs and ends at once, so it has no window.
-  return Promise.resolve(runProgram(programId, args, base)).then((result) =>
-    result?.gameId && programId !== "explorer" ? result : null,
+  return Promise.resolve(
+    runProgram(programId, args, base, programId === "explorer" ? null : opened),
   );
 };
 
@@ -301,7 +308,7 @@ const runNamedProgram = (name, args, base) => {
 // exist. No opens an empty Notepad, and Cancel opens nothing. It gives the
 // Notepad window, or null: like XP, Notepad asks in its own process, so
 // START /WAIT and /MAX act on the window that opens after the question.
-const createNotepadFile = async (path, base) => {
+const createNotepadFile = async (path, base, opened) => {
   const answer = await XPDialogs.message({
     title: "Notepad",
     text: `Cannot find the ${path} file.\n\nDo you want to create a new file?`,
@@ -309,7 +316,7 @@ const createNotepadFile = async (path, base) => {
     buttons: XPDialogs.BUTTON_SETS.yesNoCancel,
   });
   if (answer === "cancel") return null;
-  if (answer === "no") return openXPProgram("__notepad");
+  if (answer === "no") return openXPProgram("__notepad", { opened });
   const fullPath = runFullPath(path, base);
   const separator = fullPath.lastIndexOf("\\");
   const parent = findRunNode(fullPath.slice(0, separator));
@@ -321,7 +328,7 @@ const createNotepadFile = async (path, base) => {
       parent.id,
       fullPath.slice(separator + 1),
     );
-    return openXPProgram("__notepad", { file });
+    return openXPProgram("__notepad", { file, opened });
   } catch (error) {
     await XPDialogs.alert(error.message, "Notepad", "error");
     return null;
@@ -449,7 +456,7 @@ const wireSearchCompanion = (win) => {
       const label = document.createElement("span");
       label.className = "explorer-item-label";
       const name = document.createElement("b");
-      name.textContent = result.title || result.node.name;
+      name.textContent = result.title || XPDialogs.displayName(result.node);
       const description = document.createElement("small");
       description.textContent = result.command
         ? "Application"
@@ -753,11 +760,11 @@ const confirmRecycleDelete = (ids) => {
         ]
       : node.type === "folder"
         ? [
-            `Are you sure you want to remove the folder '${node.name}' and move all its contents to the Recycle Bin?`,
+            `Are you sure you want to remove the folder '${XPDialogs.displayName(node)}' and move all its contents to the Recycle Bin?`,
             "Confirm Folder Delete",
           ]
         : [
-            `Are you sure you want to send '${node.name}' to the Recycle Bin?`,
+            `Are you sure you want to send '${XPDialogs.displayName(node)}' to the Recycle Bin?`,
             "Confirm File Delete",
           ];
   // XP's delete questions close with No on Esc or the close button.
@@ -1087,7 +1094,9 @@ const systemFolderShortcuts = {
 // XP shows the All Users documents folder as "Shared Documents", and lists
 // the user's documents in My Computer as "<user name>'s Documents".
 const explorerDisplayName = (node) =>
-  node.id === fs.SHARED_DOCUMENTS ? "Shared Documents" : node.name;
+  node.id === fs.SHARED_DOCUMENTS
+    ? "Shared Documents"
+    : XPDialogs.displayName(node);
 
 // An item in the Recycle Bin, not the bin itself. Like XP, Explorer never
 // browses into a deleted folder.
@@ -1105,6 +1114,20 @@ const EXPLORER_VIEWS = [
   "list",
   "details",
 ];
+const EXPLORER_VIEW_LABELS = {
+  filmstrip: "Filmstrip",
+  thumbnails: "Thumbnails",
+  tiles: "Tiles",
+  icons: "Icons",
+  list: "List",
+  details: "Details",
+};
+const EXPLORER_ARRANGEMENTS = {
+  name: "Name",
+  size: "Size",
+  type: "Type",
+  modified: "Modified",
+};
 const EXPLORER_VIEWS_KEY = "explorerFolderViews";
 const MAX_EXPLORER_VIEWS = 400;
 const readExplorerViews = () =>
@@ -1117,29 +1140,41 @@ const readExplorerViews = () =>
         (entry) =>
           Array.isArray(entry) &&
           typeof entry[0] === "string" &&
-          EXPLORER_VIEWS.includes(entry[1]),
+          EXPLORER_VIEWS.includes(entry[1]) &&
+          (entry[2] === undefined ||
+            Object.hasOwn(EXPLORER_ARRANGEMENTS, entry[2])),
       ),
   );
 const explorerViewsFor = (folderId) =>
   XPDialogs.isPictureFolder(folderId)
     ? EXPLORER_VIEWS
     : EXPLORER_VIEWS.filter((view) => view !== "filmstrip");
+const savedExplorerLayout = (folderId) =>
+  readExplorerViews().find(([id]) => id === folderId);
 const explorerViewFor = (folderId) => {
-  const saved = readExplorerViews().find(([id]) => id === folderId)?.[1];
+  const saved = savedExplorerLayout(folderId)?.[1];
   if (explorerViewsFor(folderId).includes(saved)) return saved;
   if (folderId === fs.SAMPLE_PICTURES) return "filmstrip";
   return XPDialogs.isPictureFolder(folderId) ? "thumbnails" : "tiles";
 };
-// Every Explorer window on the folder switches to the new view.
-const setExplorerView = (folderId, view) => {
+const explorerArrangementFor = (folderId) => savedExplorerLayout(folderId)?.[2];
+const explorerArrangementsFor = (folderId) =>
+  folderId === fs.MY_COMPUTER
+    ? ["name", "type"]
+    : Object.keys(EXPLORER_ARRANGEMENTS);
+// Every Explorer window on the folder switches to the new layout.
+const setExplorerLayout = (folderId, view, arrangement) => {
   const views = readExplorerViews().filter(([id]) => id !== folderId);
-  views.push([folderId, view]);
+  views.push(arrangement ? [folderId, view, arrangement] : [folderId, view]);
   writeJsonStorage(EXPLORER_VIEWS_KEY, views.slice(-MAX_EXPLORER_VIEWS));
   openWindows.forEach((other) => {
     if (other.type === "system" && other.currentFolderId === folderId)
       renderExplorerItems(other);
   });
 };
+
+const setExplorerView = (folderId, view) =>
+  setExplorerLayout(folderId, view, explorerArrangementFor(folderId));
 
 // Filmstrip shows one picture large over a strip of thumbnails, like XP.
 // It shows the selected item, or the first item when none is selected.
@@ -1163,7 +1198,7 @@ const renderExplorerFilmstrip = (win) => {
   const strip = win.el.querySelector(".explorer-filmstrip");
   if (!strip) return;
   const node = explorerFilmstripNode(win);
-  const url = node && fs.getPictureUrl(node.id);
+  const url = node && XPDialogs.picturePreviewSource(node);
   const preview = strip.querySelector(".explorer-filmstrip-preview");
   const shown = preview.querySelector("img");
   // XP says so for a file without a picture, or one it cannot draw.
@@ -1175,18 +1210,13 @@ const renderExplorerFilmstrip = (win) => {
   };
   if (!node || node.type === "folder") preview.replaceChildren();
   else if (!url) showNoPreview();
-  else if (shown?.getAttribute("src") !== url) {
+  else if (XPDialogs.picturePreviewInput(shown) !== url) {
     const image = document.createElement("img");
-    image.alt = node.name;
+    image.alt = XPDialogs.displayName(node);
     // A late error of a picture that is no longer shown changes nothing.
-    image.addEventListener(
-      "error",
-      () => {
-        if (preview.contains(image)) showNoPreview();
-      },
-      { once: true },
-    );
-    image.src = url;
+    XPDialogs.loadPicturePreview(image, url, () => {
+      if (preview.contains(image)) showNoPreview();
+    });
     preview.replaceChildren(image);
   }
   const hasItems = !!node;
@@ -1313,6 +1343,30 @@ const selectedExplorerNodes = (win) =>
     .map((item) => item.dataset.nodeId)
     .filter((id) => !!fs.getNode(id));
 
+// The item that an arrow key, Home or End moves to in an Explorer view,
+// like XP's list view: Home and End go to the first and last item. Up and
+// Down go by order in List and Details, and Left and Right go to the next
+// column in List. Details scrolls with Left and Right. The icon views go
+// by place. With no focused item, the first arrow goes to the first item.
+const explorerKeyTarget = (items, current, key, view) => {
+  if (!items.length) return null;
+  if (key === "Home") return items[0];
+  if (key === "End") return items.at(-1);
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key))
+    return null;
+  if (!current) return items[0];
+  const vertical = key === "ArrowUp" || key === "ArrowDown";
+  if (vertical && (view === "list" || view === "details"))
+    return items[items.indexOf(current) + (key === "ArrowDown" ? 1 : -1)];
+  if (view === "details") return null;
+  return findItemInDirection(current, items, key);
+};
+
+// List and Details select a Shift range by order, and the icon views by
+// place, like Wine's LISTVIEW_SetGroupSelection.
+const explorerSelectsByOrder = (surface) =>
+  surface.dataset.view === "list" || surface.dataset.view === "details";
+
 // Gives the focus back to the list, like XP after a menu closes: to
 // `previous` if it is still an item of the list, else to the first selected
 // item, else to the list.
@@ -1341,13 +1395,13 @@ const startExplorerRename = (win, nodeId) => {
   const node = fs.getNode(nodeId);
   const input = document.createElement("input");
   input.className = "explorer-rename";
-  input.value = node.name;
-  input.dataset.originalName = node.name;
+  input.value = XPDialogs.renameBoxText(node);
+  input.dataset.originalName = input.value;
   label.replaceWith(input);
   XPDialogs.guardFileName(input);
   input.focus();
-  // Like XP, with the extensions shown, the box selects the whole name,
-  // the extension too. The desktop and the file dialogs do the same.
+  // Like XP, the box selects the whole name, the extension too when it
+  // shows. The desktop and the file dialogs do the same.
   input.select();
   // Each rename ends once. Chrome fires blur while the box leaves the page,
   // so that blur finds the rename ended.
@@ -1363,7 +1417,7 @@ const startExplorerRename = (win, nodeId) => {
   const finish = async (commit, refocus) => {
     if (finished) return;
     finished = true;
-    const name = commit ? XPDialogs.renameBoxName(input.value) : null;
+    const name = commit ? XPDialogs.renamedName(node, input.value) : null;
     const changed = name !== null && name !== node.name;
     // Like XP, the box keeps the new name while the question shows. No
     // opens the box again with the old name, all selected.
@@ -1646,6 +1700,11 @@ const renderExplorerDetails = (win) => {
     const size = document.createElement("span");
     size.textContent = `Size: ${XPDialogs.formatBytes(fs.getSize(node.id))}`;
     body.append(modified, size);
+    XPDialogs.measurePicture(node, (dimensions) => {
+      const detail = document.createElement("span");
+      detail.textContent = `Dimensions: ${dimensions}`;
+      modified.before(detail, size);
+    });
   }
 };
 
@@ -1738,14 +1797,255 @@ const renderExplorerTree = (win) => {
   giveKeysBack(tree.querySelector(".explorer-tree-item.active") || tree);
 };
 
-const openExplorerContextMenu = (win, clientX, clientY) => {
+// XP anchors the menu at the pointer, even when it crosses the window
+// frame. The desktop's work area, not the Explorer window, clips menus.
+const explorerMenuSpace = () => {
+  const desktop = document.getElementById("desktop");
+  const bounds = desktop.getBoundingClientRect();
+  const layoutWidth = desktop.offsetWidth;
+  const scale =
+    bounds.width > 0 && layoutWidth > 0 ? bounds.width / layoutWidth : 1;
+  return { bounds, scale };
+};
+
+const placeExplorerSubmenu = (parent, child) => {
+  const { bounds, scale } = explorerMenuSpace();
+  const root = parent.closest('[role="menu"]').getBoundingClientRect();
+  const row = parent.getBoundingClientRect();
+  const { width, height } = child.getBoundingClientRect();
+  // The child overlaps the parent edge, with its first row level with the
+  // parent row. Flip at the right edge and slide up at the bottom edge.
+  const right = root.right - 5 * scale;
+  const left =
+    right + width <= bounds.right ? right : root.left + 5 * scale - width;
+  const top = Math.max(
+    bounds.top,
+    Math.min(row.top - 3 * scale, bounds.bottom - height),
+  );
+  child.style.left = `${(Math.max(bounds.left, left) - row.left) / scale}px`;
+  child.style.top = `${(top - row.top) / scale}px`;
+};
+
+const addExplorerContextSubmenu = (menu, label, kind, build) =>
+  addContextSubmenu(
+    menu,
+    label,
+    (submenu) => {
+      submenu.dataset.explorerContext = kind;
+      build(submenu);
+    },
+    placeExplorerSubmenu,
+  );
+
+const explorerMenuIcon = (button, icon) => {
+  const image = document.createElement("img");
+  image.src = XP_ICON_PATHS[icon];
+  image.alt = "";
+  button.querySelector(".context-check").appendChild(image);
+};
+
+// XP's menu for the empty part of a folder. Unavailable shell features
+// keep their place, but do not take focus or run a different command.
+const renderExplorerBackgroundMenu = (menu, folderId) => {
+  const writable = ![fs.RECYCLE_BIN, fs.MY_COMPUTER].includes(folderId);
+  const view = explorerViewFor(folderId);
+  addExplorerContextSubmenu(menu, "View", "view", (submenu) =>
+    explorerViewsFor(folderId).forEach((entry) =>
+      addContextMenuItem(submenu, EXPLORER_VIEW_LABELS[entry], entry, {
+        radio: true,
+        checked: entry === view,
+      }),
+    ),
+  );
+  addContextSeparator(menu);
+  const arrangement = explorerArrangementFor(folderId) || "name";
+  addExplorerContextSubmenu(menu, "Arrange Icons By", "arrange", (submenu) => {
+    explorerArrangementsFor(folderId).forEach((field) =>
+      addContextMenuItem(
+        submenu,
+        EXPLORER_ARRANGEMENTS[field],
+        "arrange-" + field,
+        {
+          radio: true,
+          checked: field === arrangement,
+        },
+      ),
+    );
+    if (!writable) return;
+    addContextSeparator(submenu);
+    addContextMenuItem(submenu, "Show in Groups", "show-groups", {
+      disabled: true,
+    });
+    addContextMenuItem(submenu, "Auto Arrange", "auto-arrange", {
+      disabled: true,
+      checked: true,
+    });
+    addContextMenuItem(submenu, "Align to Grid", "align-grid", {
+      disabled: true,
+    });
+  });
+  addContextMenuItem(menu, "Refresh", "refresh");
+  addContextSeparator(menu);
+  if (writable) {
+    addContextMenuItem(menu, "Customize This Folder...", "customize-folder", {
+      disabled: true,
+    });
+    addContextSeparator(menu);
+  }
+  if (folderId !== fs.RECYCLE_BIN) {
+    addContextMenuItem(menu, "Paste", "paste", {
+      disabled: !writable || !fileOps.canPaste(folderId),
+    });
+    addContextMenuItem(menu, "Paste Shortcut", "paste-shortcut", {
+      disabled: true,
+    });
+    addContextSeparator(menu);
+  }
+  if (writable) {
+    addNewItemSubmenu(menu, {
+      place: placeExplorerSubmenu,
+      decorate(submenu) {
+        submenu.dataset.explorerContext = "new";
+        for (const [action, icon] of Object.entries({
+          "new-folder": "NewFolder.png",
+          "new-bitmap": "BitmapImage.png",
+          "new-text": "TextDocument.png",
+        })) {
+          explorerMenuIcon(
+            submenu.querySelector(`[data-action="${action}"]`),
+            icon,
+          );
+        }
+        const shortcut = addContextMenuItem(
+          submenu,
+          "Shortcut",
+          "new-shortcut",
+          { disabled: true },
+        );
+        explorerMenuIcon(shortcut, "Shortcut.png");
+        submenu.firstElementChild.after(shortcut);
+      },
+    });
+    addContextSeparator(menu);
+  }
+  addContextMenuItem(menu, "Properties", "folder-properties");
+};
+
+const addExplorerItemCommand = (menu, label, command, options) => {
+  const button = addContextMenuItem(menu, label, command, options);
+  button.dataset.command = command;
+  delete button.dataset.action;
+};
+
+const explorerItemEditor = (node) => {
+  if (node?.type !== "file") return null;
+  if (node.ext === ".txt") return { id: "__notepad", label: "Notepad" };
+  if (
+    window.XPApplicationRegistry.get("__paint")?.fileTypes?.includes(node.ext)
+  )
+    return { id: "__paint", label: "Paint" };
+  return null;
+};
+
+const renderExplorerItemMenu = (menu, selected, recycle) => {
+  const add = (label, command, options) =>
+    addExplorerItemCommand(menu, label, command, options);
+  const single = selected.length === 1;
+  const protectedSelection = selected.some((id) => fs.isProtected(id));
+  if (recycle) {
+    add("Restore", "restore", { disabled: !selected.length });
+    add("Delete Permanently", "permanent", { disabled: !selected.length });
+    addContextSeparator(menu);
+    add("Properties", "properties", { disabled: !single });
+    return;
+  }
+
+  const node = single ? fs.getNode(selected[0]) : null;
+  const editor = explorerItemEditor(node);
+  const canPreview = Boolean(node && XPDialogs.picturePreviewSource(node));
+  const picture = canPreview || editor?.id === "__paint";
+  if (picture) {
+    add("Preview", "preview", {
+      defaultItem: canPreview,
+      disabled: !canPreview,
+    });
+    if (editor) add("Edit", "edit", { defaultItem: !canPreview });
+    add("Print", "print", { disabled: true });
+    if (editor) addContextSeparator(menu);
+  } else {
+    add("Open", "open", { disabled: !single, defaultItem: single });
+    if (editor) {
+      add("Print", "print", { disabled: true });
+      add("Edit", "edit");
+    }
+  }
+  if (editor) {
+    addExplorerContextSubmenu(menu, "Open With", "open-with", (submenu) => {
+      addExplorerItemCommand(submenu, editor.label, "edit");
+    });
+  }
+  addContextSeparator(menu);
+  if (single && fileOps.canDownload(selected[0])) {
+    addExplorerContextSubmenu(menu, "Send To", "send-to", (submenu) => {
+      addExplorerItemCommand(submenu, "Download to Computer", "download");
+    });
+    addContextSeparator(menu);
+  }
+  add("Cut", "cut", { disabled: !selected.length || protectedSelection });
+  add("Copy", "copy", { disabled: !selected.length });
+  addContextSeparator(menu);
+  if (single) add("Create Shortcut", "create-shortcut", { disabled: true });
+  add("Delete", "delete", { disabled: !selected.length || protectedSelection });
+  add("Rename", "rename", { disabled: !single || protectedSelection });
+  addContextSeparator(menu);
+  add("Properties", "properties", { disabled: !single });
+};
+
+// Runs a command of the folder's menu.
+const runExplorerBackgroundCommand = async (win, command) => {
+  const folderId = win.currentFolderId;
+  if (EXPLORER_VIEWS.includes(command)) setExplorerView(folderId, command);
+  const arrangement = explorerArrangementsFor(folderId).find(
+    (field) => command === "arrange-" + field,
+  );
+  if (arrangement) {
+    setExplorerLayout(folderId, explorerViewFor(folderId), arrangement);
+    return;
+  }
+  if (command === "refresh") renderExplorerItems(win);
+  if (command === "paste") return pasteIntoFolder(folderId);
+  if (command === "upload") uploadIntoFolder(folderId, () => {});
+  if (command === "folder-properties") openShellProperties(folderId);
+  const node = await createNewItem(folderId, command);
+  if (!node) return;
+  // Like XP, the new item is the only selected one and its name is ready
+  // to change.
+  renderExplorerItems(win);
+  win.el
+    .querySelectorAll(".explorer-item")
+    .forEach((item) =>
+      item.classList.toggle("selected", item.dataset.nodeId === node.id),
+    );
+  renderExplorerSelection(win);
+  startExplorerRename(win, node.id);
+};
+
+// With `background`, the menu is the folder's own menu, for a press on the
+// empty part of the list. Otherwise it acts on the selected items.
+const openExplorerContextMenu = (
+  win,
+  clientX,
+  clientY,
+  { background = false } = {},
+) => {
+  win.closeExplorerContextMenu?.();
   const selected = selectedExplorerNodes(win);
   const recycle = win.currentFolderId === fs.RECYCLE_BIN;
-  const protectedSelection = selected.some((id) => fs.isProtected(id));
   // The item or list that had the focus gets it back when the menu closes.
   const previousFocus = document.activeElement;
   const menu = document.createElement("div");
   menu.className = "xp-context-menu explorer-context-menu";
+  menu.dataset.explorerContext = background ? "folder" : "item";
   menu.setAttribute("role", "menu");
   // The list gets the focus back, unless a command moved it elsewhere,
   // such as a rename box or a dialog.
@@ -1756,49 +2056,50 @@ const openExplorerContextMenu = (win, clientX, clientY) => {
   };
   const close = () => {
     document.removeEventListener("pointerdown", onOutsidePointerDown);
+    delete win.closeExplorerContextMenu;
     const hadFocus = menu.contains(document.activeElement);
     menu.remove();
     if (hadFocus) focusExplorerList(win, previousFocus);
   };
-  const add = (label, command, disabled) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.dataset.command = command;
-    button.disabled = disabled;
-    button.setAttribute("role", "menuitem");
-    menu.appendChild(button);
-  };
-  if (recycle) {
-    add("Restore", "restore", !selected.length);
-    add("Delete Permanently", "permanent", !selected.length);
-    add("Properties", "properties", selected.length !== 1);
-  } else {
-    add("Open", "open", selected.length !== 1);
-    if (selected.length === 1 && fileOps.canDownload(selected[0]))
-      add("Download to Computer", "download", false);
-    add("Cut", "cut", !selected.length || protectedSelection);
-    add("Copy", "copy", !selected.length);
-    add("Delete", "delete", !selected.length || protectedSelection);
-    add("Rename", "rename", selected.length !== 1 || protectedSelection);
-    add("Properties", "properties", selected.length !== 1);
-  }
+  win.closeExplorerContextMenu = close;
+  if (background) renderExplorerBackgroundMenu(menu, win.currentFolderId);
+  else renderExplorerItemMenu(menu, selected, recycle);
   win.el.appendChild(menu);
-  const rect = win.el.getBoundingClientRect();
-  menu.style.left = `${Math.max(0, Math.min(clientX - rect.left, rect.width - menu.offsetWidth - 2))}px`;
-  menu.style.top = `${Math.max(25, Math.min(clientY - rect.top, rect.height - menu.offsetHeight - 2))}px`;
-  // With no enabled command, the menu itself takes the focus, so Escape
-  // still closes it.
-  menu.tabIndex = -1;
-  (menu.querySelector("button:not(:disabled)") || menu).focus();
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  const { bounds, scale } = explorerMenuSpace();
+  const rect = menu.getBoundingClientRect();
+  const left =
+    clientX + rect.width <= bounds.right ? clientX : clientX - rect.width;
+  const top =
+    clientY + rect.height <= bounds.bottom ? clientY : clientY - rect.height;
+  menu.style.left = `${(Math.max(bounds.left, left) - rect.left) / scale}px`;
+  menu.style.top = `${(Math.max(bounds.top, top) - rect.top) / scale}px`;
+  // Focus the first real row, never a command in a closed submenu.
+  menu
+    .querySelector(
+      ":scope > button:not(:disabled), :scope > .context-parent > button:not(:disabled)",
+    )
+    ?.focus({ preventScroll: true });
   menu.addEventListener("click", async (event) => {
     try {
-      const command = event.target.dataset.command;
-      if (!command) return;
+      const button = event.target.closest("button");
+      const command = button?.dataset.command || button?.dataset.action;
+      if (!command || button.disabled) return;
       // The menu closes first, so a dialog that the command opens gives the
       // focus back to the list when it closes.
       close();
-      if (command === "open") openExplorerNode(win, fs.getNode(selected[0]));
+      if (background) {
+        await runExplorerBackgroundCommand(win, command);
+        return;
+      }
+      if (command === "open" || command === "preview")
+        openExplorerNode(win, fs.getNode(selected[0]));
+      if (command === "edit") {
+        const node = fs.getNode(selected[0]);
+        const editor = explorerItemEditor(node);
+        if (editor) await openXPProgram(editor.id, { file: node });
+      }
       if (command === "download") await downloadToComputer(selected[0]);
       if (command === "cut") fileOps.cut(selected);
       if (command === "copy") fileOps.copy(selected);
@@ -1812,19 +2113,28 @@ const openExplorerContextMenu = (win, clientX, clientY) => {
     }
   });
   menu.addEventListener("keydown", (event) => {
-    const buttons = [...menu.querySelectorAll("button:not(:disabled)")];
+    // The keys move only among the items of the menu or submenu that has
+    // the focus.
+    const scope = event.target.closest('[role="menu"]');
+    const buttons = [...scope.querySelectorAll("button:not(:disabled)")].filter(
+      (button) => button.closest('[role="menu"]') === scope,
+    );
     const index = buttons.indexOf(document.activeElement);
     if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
       close();
       return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
+      event.stopPropagation();
       document.activeElement?.click();
       return;
     }
     if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
       event.preventDefault();
+      event.stopPropagation();
       const target =
         event.key === "Home"
           ? buttons[0]
@@ -1836,7 +2146,7 @@ const openExplorerContextMenu = (win, clientX, clientY) => {
                   buttons.length) %
                   buttons.length
               ];
-      target?.focus();
+      target?.focus({ preventScroll: true });
     }
   });
   document.addEventListener("pointerdown", onOutsidePointerDown);
@@ -1881,13 +2191,27 @@ const createExplorerIcon = (node) => {
     return icon;
   }
 
-  return addImage(fileIconName(node.name));
+  addImage(fileIconName(node.name));
+  const source = XPDialogs.embeddedFileIconSource(node);
+  if (source) {
+    const image = icon.firstElementChild;
+    const fallback = image.src;
+    image.classList.add("explorer-embedded-icon");
+    XPDialogs.loadPicturePreview(image, source, () => {
+      image.classList.remove("explorer-embedded-icon");
+      image.src = fallback;
+    });
+  }
+  return icon;
 };
 
 XPDialogs.setNodeIconFactory(createExplorerIcon);
 
 const explorerItemDescription = (node) =>
   node.app && gamesList[node.app] ? "Game" : XPDialogs.describeNodeType(node);
+
+const openExplorerPicture = (file) =>
+  openXPProgram("__picture-viewer", { file });
 
 const openExplorerNode = (win, node) => {
   // XP opens Properties for an item in the Recycle Bin.
@@ -1900,7 +2224,8 @@ const openExplorerNode = (win, node) => {
     return;
   }
   try {
-    fs.open(node.id);
+    if (XPDialogs.picturePreviewSource(node)) openExplorerPicture(node);
+    else fs.open(node.id);
   } catch (error) {
     alertFileOperationError(error);
   }
@@ -1973,6 +2298,7 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
   if (!items.dataset.dropWired) {
     items.dataset.dropWired = "true";
     wireFolderDropTarget(items, folder.id);
+    wireListFocusMark(items, ".explorer-item");
   }
   if (takesDrop) items.dataset.dropDestinationId = folder.id;
   else delete items.dataset.dropDestinationId;
@@ -1987,6 +2313,13 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
   const focusedId =
     win.renderedFolderId === folder.id && itemHadFocus
       ? focusedItem.dataset.nodeId
+      : null;
+  // A window that is not active keeps the item that it gives the keys to
+  // when it becomes active again, like XP. The render keeps it by id.
+  const rememberedItem = win.el.lastFocusedElement?.closest(".explorer-item");
+  const rememberedId =
+    win.renderedFolderId === folder.id && items.contains(rememberedItem)
+      ? rememberedItem.dataset.nodeId
       : null;
   // The render removes any open rename box, so its blur must not rename the
   // file, also when the folder changes. In the same folder, the box opens
@@ -2013,6 +2346,9 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
       }
     } else if (!kept) focusExplorerList(win);
   };
+  // Another folder starts with no mark, like Wine's
+  // LISTVIEW_DeleteAllItems.
+  if (win.renderedFolderId !== folder.id) delete items.dataset.selectionMark;
   win.renderedFolderId = folder.id;
   items.dataset.view = view;
   items.innerHTML = "";
@@ -2039,6 +2375,18 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     fs.DRIVE_D,
     fs.DRIVE_F,
   ];
+  const arrangement = explorerArrangementFor(folder.id);
+  const compareItems = (a, b) => {
+    let order = 0;
+    if (arrangement === "size") order = a.size - b.size;
+    if (arrangement === "modified") order = a.modified - b.modified;
+    if (arrangement === "type") {
+      order = explorerItemDescription(a).localeCompare(
+        explorerItemDescription(b),
+      );
+    }
+    return order || a.name.localeCompare(b.name);
+  };
   const children = [
     ...(folder.id === fs.MY_COMPUTER
       ? [fs.getNode(fs.SHARED_DOCUMENTS), fs.getNode(fs.MY_DOCUMENTS)]
@@ -2050,9 +2398,11 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
       folder.id === fs.MY_COMPUTER
         ? myComputerGroupOrder.indexOf(myComputerGroup(a)) -
             myComputerGroupOrder.indexOf(myComputerGroup(b)) ||
-          myComputerOrder.indexOf(a.id) - myComputerOrder.indexOf(b.id)
+          (arrangement
+            ? compareItems(a, b)
+            : myComputerOrder.indexOf(a.id) - myComputerOrder.indexOf(b.id))
         : (a.type === "folder" ? 0 : 1) - (b.type === "folder" ? 0 : 1) ||
-          a.name.localeCompare(b.name),
+          compareItems(a, b),
     );
 
   if (!children.length) {
@@ -2096,7 +2446,6 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     item.className = "explorer-item";
     item.dataset.nodeId = node.id;
     item.draggable = !node.protected;
-    item.title = node.name;
 
     const label = document.createElement("span");
     label.className = "explorer-item-label";
@@ -2108,9 +2457,18 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     const description = document.createElement("small");
     description.textContent = explorerItemDescription(node);
     label.appendChild(name);
+    // Like XP, the tooltip never shows a hidden extension.
+    item.title = name.textContent;
     // System folders show only their name, like XP.
     if (folder.id !== fs.MY_COMPUTER && !node.protected)
       label.appendChild(description);
+    if (view === "tiles") {
+      XPDialogs.measurePicture(node, (dimensions) => {
+        const detail = document.createElement("small");
+        detail.textContent = dimensions;
+        description.before(detail);
+      });
+    }
 
     const itemIcon = createExplorerIcon(node);
     if (view === "thumbnails" || view === "filmstrip")
@@ -2138,12 +2496,13 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
       }
     }
     item.addEventListener("click", (event) => {
-      if (!event.ctrlKey && !event.metaKey) {
-        items
-          .querySelectorAll(".selected")
-          .forEach((entry) => entry.classList.remove("selected"));
-      }
-      item.classList.add("selected");
+      selectListItemByClick(
+        items,
+        [...items.querySelectorAll(".explorer-item")],
+        item,
+        event,
+        explorerSelectsByOrder(items),
+      );
       renderExplorerSelection(win);
     });
     item.addEventListener("dragstart", (event) => {
@@ -2178,8 +2537,8 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     item.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       // A right-click on a selected item keeps the whole selection, like XP.
-      if (item.classList.contains("selected")) item.focus();
-      else item.click();
+      if (!item.classList.contains("selected")) item.click();
+      item.focus({ preventScroll: true });
       openExplorerContextMenu(win, event.clientX, event.clientY);
     });
     // A deleted folder takes no drops: nothing new goes in the Recycle Bin.
@@ -2187,6 +2546,7 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
       wireFolderDropTarget(item, node.id);
     items.appendChild(item);
     if (node.id === focusedId) item.focus({ preventScroll: true });
+    if (node.id === rememberedId) win.el.lastFocusedElement = item;
   });
   explorerContent.querySelector(".explorer-status").textContent =
     `${children.length} ${children.length === 1 ? "object" : "objects"}`;
@@ -2248,13 +2608,17 @@ window.addEventListener("message", (event) => {
   });
 });
 
-fs.registerFileType(".game", (file) => {
-  if (file.app && gamesList[file.app]) {
-    openGameWindow(file.app);
-  }
-});
-fs.registerFileType("app:__recycle-bin", () =>
-  openSystemWindow("__recycle-bin"),
+// A ".game" file is the simulation's shortcut, to a game or to a system
+// window such as My Computer or the Recycle Bin. Like an XP shortcut, it
+// reports the window that it opens: START /WAIT waits for it, and /MAX
+// maximizes it.
+// A ".game" file with no target or an unknown one opens nothing.
+fs.registerFileType(".game", (file, { opened } = {}) =>
+  gamesList[file.app]
+    ? openGameWindow(file.app, opened)
+    : Object.hasOwn(systemShortcuts, file.app)
+      ? openSystemWindow(file.app, { opened })
+      : undefined,
 );
 
 const restoreDefaultDesktop = async () => {
@@ -2269,7 +2633,8 @@ const restoreDefaultDesktop = async () => {
 };
 
 const resetAstroXp = async () => {
-  USER_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  userStorageKeys().forEach((key) => localStorage.removeItem(key));
+  XPDialogs.forgetFolderOptions();
   await fs.reset();
   await syncGameFiles();
 };
@@ -2284,9 +2649,88 @@ fs.registerFolderHandler((folder) =>
   ),
 );
 
-// Keep open explorer windows and desktop shortcuts in sync with filesystem changes.
-const setupExplorerFilesystemSync = () =>
-  fs.subscribe(() => {
+// XP's Folder Options, from Tools in Explorer and from Control Panel. It
+// shows only the View tab, and in it only the setting that the simulation
+// has: "Hide extensions for known file types". Like ReactOS, Tools in a
+// window opens a sheet of that window (CShellBrowser::DoFolderOptions in
+// browseui/shellbrowser.cpp): the window is disabled while it is open, the
+// sheet hides while the window is minimized, and it closes with the window.
+// The Control Panel icon opens one sheet of its own, with no owner
+// (Options_RunDLL in shell32/dialogs/folder_options.cpp). Opening a sheet
+// again brings it to the top.
+const folderOptionsDialogs = new Map();
+const openFolderOptions = (owner = null) => {
+  const open = folderOptionsDialogs.get(owner);
+  if (open) {
+    open.activate();
+    return;
+  }
+  const dialog = XPDialogs.createDialog({
+    title: "Folder Options",
+    modal: false,
+    help: true,
+    owner,
+    disablesOwner: !!owner,
+    standalone: !owner,
+  });
+  folderOptionsDialogs.set(owner, dialog);
+  dialog.onResult(() => folderOptionsDialogs.delete(owner));
+  dialog.el.classList.add("folder-options-dialog");
+  dialog.body.innerHTML = `
+    <div class="taskbar-properties-tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true">View</button>
+    </div>
+    <div class="taskbar-properties-panel folder-options-view" role="tabpanel">
+      <span class="folder-options-label">Advanced settings:</span>
+      <div class="folder-options-advanced" role="group" aria-label="Advanced settings">
+        <div class="folder-options-branch"><img src="${XP_ICON_PATHS["NewFolder.png"]}" alt="">Files and Folders</div>
+        <label class="folder-options-setting"><input type="checkbox" data-folder-option="hide-extensions">Hide extensions for known file types</label>
+      </div>
+      <button type="button" class="xp-btn folder-options-restore">Restore Defaults</button>
+    </div>
+    <div class="dlg-buttons taskbar-properties-buttons"></div>`;
+  const hide = dialog.body.querySelector(
+    '[data-folder-option="hide-extensions"]',
+  );
+  hide.checked = XPDialogs.hidesKnownExtensions();
+  const apply = XPDialogs.createDialogButton(
+    { id: "apply", label: "Apply" },
+    () => {
+      XPDialogs.setHideKnownExtensions(hide.checked);
+      apply.disabled = true;
+    },
+  );
+  apply.disabled = true;
+  const ok = XPDialogs.createDialogButton(
+    { id: "ok", label: "OK", isDefault: true },
+    () => {
+      if (!apply.disabled) apply.click();
+      dialog.close("ok");
+    },
+  );
+  const cancel = XPDialogs.createDialogButton(
+    { id: "cancel", label: "Cancel", isCancel: true },
+    () => dialog.close("cancel"),
+  );
+  dialog.defaultButton = ok;
+  dialog.body
+    .querySelector(".taskbar-properties-buttons")
+    .append(ok, cancel, apply);
+  hide.addEventListener("change", () => (apply.disabled = false));
+  // Restore Defaults sets the boxes as in a new XP. Apply or OK saves them.
+  dialog.body
+    .querySelector(".folder-options-restore")
+    .addEventListener("click", () => {
+      hide.checked = true;
+      apply.disabled = false;
+    });
+  hide.focus();
+};
+
+// Keep open explorer windows and desktop shortcuts in sync with filesystem
+// changes, and with Folder Options, which change how names show.
+const setupExplorerFilesystemSync = () => {
+  const refresh = () => {
     openWindows.forEach((win) => {
       if (win.type !== "system" || !win.currentFolderId) return;
       if (
@@ -2298,4 +2742,7 @@ const setupExplorerFilesystemSync = () =>
     });
     if (iconsBuilt) buildDesktopIcons();
     renderTaskButtons();
-  });
+  };
+  document.addEventListener(XPDialogs.FOLDER_OPTIONS_EVENT, refresh);
+  fs.subscribe(refresh);
+};

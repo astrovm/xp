@@ -6,6 +6,7 @@ import {
   flushShell,
   loadShell,
   login,
+  SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
 import { altGrEvents, pressAltGr } from "./helpers/keys";
 
@@ -33,8 +34,8 @@ const answer = async (s, id) => {
   await settle();
 };
 
-async function openFixtureFolder() {
-  const s = await login(await loadShell()),
+async function openFixtureFolder(options) {
+  const s = await login(await loadShell(options)),
     fs = s.window.VirtualFS;
   const folder = fs.createFolder(fs.MY_DOCUMENTS, "Keys");
   const notes = fs.createFile(folder.id, "notes.txt", { content: "n" });
@@ -52,7 +53,7 @@ async function openFixtureFolder() {
 }
 
 test("Explorer typeahead cycles matching items and keyboard shortcuts act on the selection", async () => {
-  const h = await openFixtureFolder(),
+  const h = await openFixtureFolder({ initialStorage: SHOW_EXTENSIONS }),
     { s, fs } = h;
   const ops = s.window.FileOperations;
   h.item(h.other.id).focus();

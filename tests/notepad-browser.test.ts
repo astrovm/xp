@@ -115,9 +115,7 @@ test("Notepad Save As creates a text file, overwrites it and opens another docum
   await h.choose("copy");
   const copy = h.fs.findChild(h.fs.MY_DOCUMENTS, "copy.txt");
   expect(h.fs.getContent(copy.id)).toBe("draft");
-  expect(h.win.querySelector(".title-text").textContent).toBe(
-    "copy.txt - Notepad",
-  );
+  expect(h.win.querySelector(".title-text").textContent).toBe("copy - Notepad");
   h.edit("updated");
   await h.command("save");
   expect(h.fs.getContent(copy.id)).toBe("updated");
@@ -147,6 +145,26 @@ test("Notepad Save As creates a text file, overwrites it and opens another docum
   await h.command("exit");
   await h.answer("no");
   expect(h.win.isConnected).toBeFalse();
+});
+test("Notepad Save As replaces the selected extensionless file under All Files", async () => {
+  const h = await setup();
+  const plain = h.fs.createFile(h.fs.MY_DOCUMENTS, "c", { content: "plain" });
+  const text = h.fs.createFile(h.fs.MY_DOCUMENTS, "c.txt", { content: "text" });
+  h.edit("updated");
+  await h.command("save-as");
+  const dialog = h.s.document.querySelector(".xp-file-dialog");
+  const type = dialog.querySelector(".dlg-file-type");
+  type.value = "";
+  type.dispatchEvent(new h.s.window.Event("change"));
+  dialog.querySelector(`[data-node-id="${plain.id}"]`).click();
+  expect(dialog.querySelector("#dlg-file-name").value).toBe("c");
+  await h.answer("accept");
+  expect(h.s.document.querySelector(".dlg-text").textContent).toBe(
+    `${h.fs.getPath(plain.id)} already exists.\nDo you want to replace it?`,
+  );
+  await h.answer("yes");
+  expect(h.fs.getContent(plain.id)).toBe("updated");
+  expect(h.fs.getContent(text.id)).toBe("text");
 });
 test("Notepad saves a deleted file outside the Recycle Bin, under its own name", async () => {
   const h = await setup();
@@ -361,8 +379,9 @@ test("Notepad opens a file dropped on it, like XP", async () => {
   ).toEqual({ taken: true, effect: "copy" });
   dragOn(h.s, h.editor, "drop", {}, [computerFile("c.txt", "from disk")]);
   await flushShell();
+  // Like XP, the question names the file by its full path.
   expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
-    "The text in the note.txt file has changed.",
+    "The text in the C:\\Documents and Settings\\astro\\My Documents\\note.txt file has changed.",
   );
   await h.answer("cancel");
   expect(h.editor.value).toBe("changed");
@@ -370,7 +389,7 @@ test("Notepad opens a file dropped on it, like XP", async () => {
   await flushShell();
   await h.answer("no");
   expect(h.editor.value).toBe("from disk");
-  expect(title()).toBe("c.txt - Notepad");
+  expect(title()).toBe("c - Notepad");
   // The file has no place here, so Save asks where to save it, with its
   // name.
   h.edit("from disk, changed");
@@ -385,7 +404,7 @@ test("Notepad opens a file dropped on it, like XP", async () => {
   await h.choose("c.txt");
   const saved = h.fs.resolvePath(`${h.fs.getPath(h.fs.MY_DOCUMENTS)}\\c.txt`);
   expect(h.fs.getContent(saved)).toBe("from disk, changed");
-  expect(title()).toBe("c.txt - Notepad");
+  expect(title()).toBe("c - Notepad");
 
   // A file that cannot be read shows an error.
   const broken = {
@@ -438,7 +457,7 @@ test("Notepad opens a file dropped on it, like XP", async () => {
     dragOn(h.s, h.editor, "drop", data);
     await flushShell();
   }
-  expect(title()).toBe("c.txt - Notepad");
+  expect(title()).toBe("c - Notepad");
   // Cancel keeps the changed text.
   h.edit("kept");
   dragOn(h.s, h.editor, "drop", items([other.id]));
@@ -449,7 +468,7 @@ test("Notepad opens a file dropped on it, like XP", async () => {
   await flushShell();
   await h.answer("no");
   expect(h.editor.value).toBe("other");
-  expect(title()).toBe("other.txt - Notepad");
+  expect(title()).toBe("other - Notepad");
   // Text is not a file. The text box refuses it, like XP.
   expect(dragOn(h.s, h.editor, "dragover", { "text/plain": "x" }).effect).toBe(
     "none",
@@ -545,7 +564,7 @@ test("an item dragged over Notepad's text keeps its effect and opens on the drop
     });
   dragOn(h.s, h.editor, "drop", items([other.id]));
   await flushShell();
-  expect(title()).toBe("other.txt - Notepad");
+  expect(title()).toBe("other - Notepad");
 });
 
 test("an item that also carries a file opens as the item in Notepad", async () => {
@@ -564,7 +583,7 @@ test("an item that also carries a file opens as the item in Notepad", async () =
   await flushShell();
   await flushShell();
   expect(h.editor.value).toBe("other");
-  expect(title()).toBe("other.txt - Notepad");
+  expect(title()).toBe("other - Notepad");
 });
 
 test("Notepad does not open a dropped file that goes away while it asks to save", async () => {
@@ -588,9 +607,7 @@ test("Notepad does not open a dropped file that goes away while it asks to save"
   );
   await h.answer("ok");
   expect(h.editor.value).toBe("changed");
-  expect(h.win.querySelector(".title-text").textContent).toBe(
-    "note.txt - Notepad",
-  );
+  expect(h.win.querySelector(".title-text").textContent).toBe("note - Notepad");
 });
 
 test("a drag that nothing takes is refused, also on a text box", async () => {

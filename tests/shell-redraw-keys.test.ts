@@ -296,7 +296,8 @@ test("a taskbar toolbar keeps the keys on a button that it draws again", async (
     s.document.querySelector(`.taskbar-toolbar [data-shortcut="${id}"]`);
   const shortcut = () =>
     [...s.document.querySelectorAll(".taskbar-toolbar [data-shortcut]")].find(
-      (entry) => entry.title === "first.txt",
+      // Like the desktop, the toolbar hides the known extension.
+      (entry) => entry.title === "first",
     );
   const old = shortcut();
   old.focus();
