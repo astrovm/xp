@@ -802,6 +802,110 @@ html:not(.keyboard-cues) .menu-accesskey {
   padding-left: 14px;
 }
 
+/* Explorer's right-click menus use the shell popup with XP's label gutter
+   and separate widths for the folder, item, and cascading menus. */
+.explorer-context-menu,
+.explorer-context-menu .context-submenu {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  padding: 2px;
+}
+
+.explorer-context-menu[data-explorer-context="folder"] {
+  min-width: 160px;
+}
+
+.explorer-context-menu[data-explorer-context="item"] {
+  min-width: 121px;
+}
+
+.explorer-context-menu .context-submenu[data-explorer-context="view"] {
+  min-width: 97px;
+}
+
+.explorer-context-menu .context-submenu[data-explorer-context="arrange"] {
+  min-width: 118px;
+}
+
+.explorer-context-menu .context-submenu[data-explorer-context="new"] {
+  min-width: 199px;
+}
+
+html:not([data-xp-appearance="classic"])
+  :is(.explorer-context-menu, .explorer-context-menu .context-submenu) {
+  box-shadow: 2px 2px 3px rgb(0 0 0 / 55%);
+}
+
+html[data-xp-menu-shadows="false"]:not([data-xp-appearance="classic"])
+  :is(.explorer-context-menu, .explorer-context-menu .context-submenu) {
+  box-shadow: none;
+}
+
+.explorer-context-menu button {
+  padding-left: 0;
+}
+
+.explorer-context-menu .context-separator {
+  margin: 3px 1px 5px;
+}
+
+.explorer-context-menu .context-check {
+  position: relative;
+  width: 16px;
+}
+
+.explorer-context-menu
+  [role="menuitemradio"][aria-checked="true"]
+  .context-check {
+  font-size: 0;
+}
+
+.explorer-context-menu
+  [role="menuitemradio"][aria-checked="true"]
+  .context-check::before {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.explorer-context-menu .context-arrow {
+  top: 4px;
+  right: 6px;
+  width: 4px;
+  height: 7px;
+  border: 0;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.explorer-context-menu .context-parent.open > button {
+  background: var(--desktop-menu-highlight, #316ac5);
+  color: var(--desktop-highlight-text, #fff);
+}
+
+.explorer-context-menu .context-submenu[data-explorer-context="new"] button {
+  min-height: 19px;
+}
+
+.explorer-context-menu
+  .context-submenu[data-explorer-context="new"]
+  .context-check {
+  width: 26px;
+}
+
+.explorer-context-menu .context-check img {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+}
+
 .explorer-menu-arrow {
   margin-left: auto;
   padding-left: 10px;

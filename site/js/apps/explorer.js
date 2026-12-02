@@ -1797,13 +1797,59 @@ const renderExplorerTree = (win) => {
   giveKeysBack(tree.querySelector(".explorer-tree-item.active") || tree);
 };
 
-// XP's menu for the empty part of a folder. This Explorer can sort the
-// list but cannot change a folder's appearance or switch off auto arrange.
-// Paste Shortcut stays gray, as on the desktop.
+// XP anchors the menu at the pointer, even when it crosses the window
+// frame. The desktop's work area, not the Explorer window, clips menus.
+const explorerMenuSpace = () => {
+  const desktop = document.getElementById("desktop");
+  const bounds = desktop.getBoundingClientRect();
+  const scale = desktop.offsetWidth
+    ? bounds.width / desktop.offsetWidth || 1
+    : 1;
+  return { bounds, scale };
+};
+
+const placeExplorerSubmenu = (parent, child) => {
+  const { bounds, scale } = explorerMenuSpace();
+  const root = parent.closest('[role="menu"]').getBoundingClientRect();
+  const row = parent.getBoundingClientRect();
+  const { width, height } = child.getBoundingClientRect();
+  // The child overlaps the parent edge, with its first row level with the
+  // parent row. Flip at the right edge and slide up at the bottom edge.
+  const right = root.right - 5 * scale;
+  const left =
+    right + width <= bounds.right ? right : root.left + 5 * scale - width;
+  const top = Math.max(
+    bounds.top,
+    Math.min(row.top - 3 * scale, bounds.bottom - height),
+  );
+  child.style.left = `${(Math.max(bounds.left, left) - row.left) / scale}px`;
+  child.style.top = `${(top - row.top) / scale}px`;
+};
+
+const addExplorerContextSubmenu = (menu, label, kind, build) =>
+  addContextSubmenu(
+    menu,
+    label,
+    (submenu) => {
+      submenu.dataset.explorerContext = kind;
+      build(submenu);
+    },
+    placeExplorerSubmenu,
+  );
+
+const explorerMenuIcon = (button, icon) => {
+  const image = document.createElement("img");
+  image.src = XP_ICON_PATHS[icon];
+  image.alt = "";
+  button.querySelector(".context-check").appendChild(image);
+};
+
+// XP's menu for the empty part of a folder. Unavailable shell features
+// keep their place, but do not take focus or run a different command.
 const renderExplorerBackgroundMenu = (menu, folderId) => {
   const writable = ![fs.RECYCLE_BIN, fs.MY_COMPUTER].includes(folderId);
   const view = explorerViewFor(folderId);
-  addContextSubmenu(menu, "View", (submenu) =>
+  addExplorerContextSubmenu(menu, "View", "view", (submenu) =>
     explorerViewsFor(folderId).forEach((entry) =>
       addContextMenuItem(submenu, EXPLORER_VIEW_LABELS[entry], entry, {
         radio: true,
@@ -1813,7 +1859,7 @@ const renderExplorerBackgroundMenu = (menu, folderId) => {
   );
   addContextSeparator(menu);
   const arrangement = explorerArrangementFor(folderId) || "name";
-  addContextSubmenu(menu, "Arrange Icons By", (submenu) =>
+  addExplorerContextSubmenu(menu, "Arrange Icons By", "arrange", (submenu) => {
     explorerArrangementsFor(folderId).forEach((field) =>
       addContextMenuItem(
         submenu,
@@ -1824,10 +1870,28 @@ const renderExplorerBackgroundMenu = (menu, folderId) => {
           checked: field === arrangement,
         },
       ),
-    ),
-  );
+    );
+    if (!writable) return;
+    addContextSeparator(submenu);
+    addContextMenuItem(submenu, "Show in Groups", "show-groups", {
+      disabled: true,
+    });
+    addContextMenuItem(submenu, "Auto Arrange", "auto-arrange", {
+      disabled: true,
+      checked: true,
+    });
+    addContextMenuItem(submenu, "Align to Grid", "align-grid", {
+      disabled: true,
+    });
+  });
   addContextMenuItem(menu, "Refresh", "refresh");
   addContextSeparator(menu);
+  if (writable) {
+    addContextMenuItem(menu, "Customize This Folder...", "customize-folder", {
+      disabled: true,
+    });
+    addContextSeparator(menu);
+  }
   if (folderId !== fs.RECYCLE_BIN) {
     addContextMenuItem(menu, "Paste", "paste", {
       disabled: !writable || !fileOps.canPaste(folderId),
@@ -1838,10 +1902,103 @@ const renderExplorerBackgroundMenu = (menu, folderId) => {
     addContextSeparator(menu);
   }
   if (writable) {
-    addNewItemSubmenu(menu);
+    addNewItemSubmenu(menu, {
+      place: placeExplorerSubmenu,
+      decorate(submenu) {
+        submenu.dataset.explorerContext = "new";
+        for (const [action, icon] of Object.entries({
+          "new-folder": "NewFolder.png",
+          "new-bitmap": "BitmapImage.png",
+          "new-text": "TextDocument.png",
+        })) {
+          explorerMenuIcon(
+            submenu.querySelector(`[data-action="${action}"]`),
+            icon,
+          );
+        }
+        const shortcut = addContextMenuItem(
+          submenu,
+          "Shortcut",
+          "new-shortcut",
+          { disabled: true },
+        );
+        explorerMenuIcon(shortcut, "Shortcut.png");
+        submenu.firstElementChild.after(shortcut);
+      },
+    });
     addContextSeparator(menu);
   }
   addContextMenuItem(menu, "Properties", "folder-properties");
+};
+
+const addExplorerItemCommand = (menu, label, command, options) => {
+  const button = addContextMenuItem(menu, label, command, options);
+  button.dataset.command = command;
+  delete button.dataset.action;
+};
+
+const explorerItemEditor = (node) => {
+  if (node?.type !== "file") return null;
+  if (node.ext === ".txt") return { id: "__notepad", label: "Notepad" };
+  if (
+    window.XPApplicationRegistry.get("__paint")?.fileTypes?.includes(node.ext)
+  )
+    return { id: "__paint", label: "Paint" };
+  return null;
+};
+
+const renderExplorerItemMenu = (menu, selected, recycle) => {
+  const add = (label, command, options) =>
+    addExplorerItemCommand(menu, label, command, options);
+  const single = selected.length === 1;
+  const protectedSelection = selected.some((id) => fs.isProtected(id));
+  if (recycle) {
+    add("Restore", "restore", { disabled: !selected.length });
+    add("Delete Permanently", "permanent", { disabled: !selected.length });
+    addContextSeparator(menu);
+    add("Properties", "properties", { disabled: !single });
+    return;
+  }
+
+  const node = single ? fs.getNode(selected[0]) : null;
+  const editor = explorerItemEditor(node);
+  const canPreview = Boolean(node && fs.getPictureUrl(node.id));
+  const picture = canPreview || editor?.id === "__paint";
+  if (picture) {
+    add("Preview", "preview", {
+      defaultItem: canPreview,
+      disabled: !canPreview,
+    });
+    if (editor) add("Edit", "edit", { defaultItem: !canPreview });
+    add("Print", "print", { disabled: true });
+    if (editor) addContextSeparator(menu);
+  } else {
+    add("Open", "open", { disabled: !single, defaultItem: single });
+    if (editor) {
+      add("Print", "print", { disabled: true });
+      add("Edit", "edit");
+    }
+  }
+  if (editor) {
+    addExplorerContextSubmenu(menu, "Open With", "open-with", (submenu) => {
+      addExplorerItemCommand(submenu, editor.label, "edit");
+    });
+  }
+  addContextSeparator(menu);
+  if (single && fileOps.canDownload(selected[0])) {
+    addExplorerContextSubmenu(menu, "Send To", "send-to", (submenu) => {
+      addExplorerItemCommand(submenu, "Download to Computer", "download");
+    });
+    addContextSeparator(menu);
+  }
+  add("Cut", "cut", { disabled: !selected.length || protectedSelection });
+  add("Copy", "copy", { disabled: !selected.length });
+  addContextSeparator(menu);
+  if (single) add("Create Shortcut", "create-shortcut", { disabled: true });
+  add("Delete", "delete", { disabled: !selected.length || protectedSelection });
+  add("Rename", "rename", { disabled: !single || protectedSelection });
+  addContextSeparator(menu);
+  add("Properties", "properties", { disabled: !single });
 };
 
 // Runs a command of the folder's menu.
@@ -1881,13 +2038,14 @@ const openExplorerContextMenu = (
   clientY,
   { background = false } = {},
 ) => {
+  win.closeExplorerContextMenu?.();
   const selected = selectedExplorerNodes(win);
   const recycle = win.currentFolderId === fs.RECYCLE_BIN;
-  const protectedSelection = selected.some((id) => fs.isProtected(id));
   // The item or list that had the focus gets it back when the menu closes.
   const previousFocus = document.activeElement;
   const menu = document.createElement("div");
   menu.className = "xp-context-menu explorer-context-menu";
+  menu.dataset.explorerContext = background ? "folder" : "item";
   menu.setAttribute("role", "menu");
   // The list gets the focus back, unless a command moved it elsewhere,
   // such as a rename box or a dialog.
@@ -1898,42 +2056,31 @@ const openExplorerContextMenu = (
   };
   const close = () => {
     document.removeEventListener("pointerdown", onOutsidePointerDown);
+    delete win.closeExplorerContextMenu;
     const hadFocus = menu.contains(document.activeElement);
     menu.remove();
     if (hadFocus) focusExplorerList(win, previousFocus);
   };
-  const add = (label, command, disabled) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.dataset.command = command;
-    button.disabled = disabled;
-    button.setAttribute("role", "menuitem");
-    menu.appendChild(button);
-  };
-  if (background) {
-    renderExplorerBackgroundMenu(menu, win.currentFolderId);
-  } else if (recycle) {
-    add("Restore", "restore", !selected.length);
-    add("Delete Permanently", "permanent", !selected.length);
-    add("Properties", "properties", selected.length !== 1);
-  } else {
-    add("Open", "open", selected.length !== 1);
-    if (selected.length === 1 && fileOps.canDownload(selected[0]))
-      add("Download to Computer", "download", false);
-    add("Cut", "cut", !selected.length || protectedSelection);
-    add("Copy", "copy", !selected.length);
-    add("Delete", "delete", !selected.length || protectedSelection);
-    add("Rename", "rename", selected.length !== 1 || protectedSelection);
-    add("Properties", "properties", selected.length !== 1);
-  }
+  win.closeExplorerContextMenu = close;
+  if (background) renderExplorerBackgroundMenu(menu, win.currentFolderId);
+  else renderExplorerItemMenu(menu, selected, recycle);
   win.el.appendChild(menu);
-  const rect = win.el.getBoundingClientRect();
-  menu.style.left = `${Math.max(0, Math.min(clientX - rect.left, rect.width - menu.offsetWidth - 2))}px`;
-  menu.style.top = `${Math.max(25, Math.min(clientY - rect.top, rect.height - menu.offsetHeight - 2))}px`;
-  // Every menu has an enabled command: Copy or Restore for items, and View
-  // for the folder.
-  menu.querySelector("button:not(:disabled)").focus();
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  const { bounds, scale } = explorerMenuSpace();
+  const rect = menu.getBoundingClientRect();
+  const left =
+    clientX + rect.width <= bounds.right ? clientX : clientX - rect.width;
+  const top =
+    clientY + rect.height <= bounds.bottom ? clientY : clientY - rect.height;
+  menu.style.left = `${(Math.max(bounds.left, left) - rect.left) / scale}px`;
+  menu.style.top = `${(Math.max(bounds.top, top) - rect.top) / scale}px`;
+  // Focus the first real row, never a command in a closed submenu.
+  menu
+    .querySelector(
+      ":scope > button:not(:disabled), :scope > .context-parent > button:not(:disabled)",
+    )
+    ?.focus({ preventScroll: true });
   menu.addEventListener("click", async (event) => {
     try {
       const button = event.target.closest("button");
@@ -1946,7 +2093,13 @@ const openExplorerContextMenu = (
         await runExplorerBackgroundCommand(win, command);
         return;
       }
-      if (command === "open") openExplorerNode(win, fs.getNode(selected[0]));
+      if (command === "open" || command === "preview")
+        openExplorerNode(win, fs.getNode(selected[0]));
+      if (command === "edit") {
+        const node = fs.getNode(selected[0]);
+        const editor = explorerItemEditor(node);
+        if (editor) await openXPProgram(editor.id, { file: node });
+      }
       if (command === "download") await downloadToComputer(selected[0]);
       if (command === "cut") fileOps.cut(selected);
       if (command === "copy") fileOps.copy(selected);
@@ -1968,16 +2121,20 @@ const openExplorerContextMenu = (
     );
     const index = buttons.indexOf(document.activeElement);
     if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
       close();
       return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
+      event.stopPropagation();
       document.activeElement?.click();
       return;
     }
     if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
       event.preventDefault();
+      event.stopPropagation();
       const target =
         event.key === "Home"
           ? buttons[0]
@@ -1989,7 +2146,7 @@ const openExplorerContextMenu = (
                   buttons.length) %
                   buttons.length
               ];
-      target?.focus();
+      target?.focus({ preventScroll: true });
     }
   });
   document.addEventListener("pointerdown", onOutsidePointerDown);
@@ -2378,8 +2535,8 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     item.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       // A right-click on a selected item keeps the whole selection, like XP.
-      if (item.classList.contains("selected")) item.focus();
-      else item.click();
+      if (!item.classList.contains("selected")) item.click();
+      item.focus({ preventScroll: true });
       openExplorerContextMenu(win, event.clientX, event.clientY);
     });
     // A deleted folder takes no drops: nothing new goes in the Recycle Bin.

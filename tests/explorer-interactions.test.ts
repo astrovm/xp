@@ -736,6 +736,156 @@ test("Enter gives the keys to the Arrange Icons By choices", async () => {
   expect(s.document.activeElement.dataset.action).toBe("arrange-name");
   key(first, "ArrowDown");
   expect(s.document.activeElement.dataset.action).toBe("arrange-size");
+  key(s.document.activeElement, "ArrowLeft");
+  expect(s.document.activeElement === parent).toBeTrue();
+  expect(parent.getAttribute("aria-expanded")).toBe("false");
+  const auto = menu.querySelector('[data-action="auto-arrange"]');
+  expect(auto.disabled).toBeTrue();
+  expect(auto.getAttribute("role")).toBe("menuitemcheckbox");
+  expect(auto.getAttribute("aria-checked")).toBe("true");
+  expect(auto.querySelector(".context-check").textContent).toBe("✓");
+});
+
+test("Explorer groups text and picture commands like XP and keeps the real default", async () => {
+  const h = await setup();
+  const { s, fs, folder, file, key } = h;
+  const shape = (menu) =>
+    [...menu.children].map((child) => {
+      if (child.matches(".context-separator")) return "-";
+      const row = child.matches(".context-parent")
+        ? child.querySelector("button")
+        : child;
+      return row.textContent + (row.disabled ? " (gray)" : "");
+    });
+  const common = [
+    "-",
+    "Send To",
+    "-",
+    "Cut",
+    "Copy",
+    "-",
+    "Create Shortcut (gray)",
+    "Delete",
+    "Rename",
+    "-",
+    "Properties",
+  ];
+  const text = h.context(file.id);
+  expect(shape(text)).toEqual([
+    "Open",
+    "Print (gray)",
+    "Edit",
+    "Open With",
+    ...common,
+  ]);
+  expect(text.querySelector(".context-default").textContent).toBe("Open");
+  expect(
+    text.querySelectorAll(":scope > button > .context-check"),
+  ).toHaveLength(9);
+  const sendTo = [...text.querySelectorAll(".context-submenu-button")].find(
+    (button) => button.textContent === "Send To",
+  );
+  sendTo.focus();
+  key(sendTo, "ArrowRight");
+  expect(s.document.activeElement.dataset.command).toBe("download");
+  key(s.document.activeElement, "Escape");
+  expect(s.document.activeElement === sendTo).toBeTrue();
+  key(sendTo, "Escape");
+  expect(s.document.activeElement === h.item(file.id)).toBeTrue();
+
+  const pic = fs.createFile(folder.id, "photo.png", {
+    content: "data:image/png;base64,AAAA",
+  });
+  await flushShell();
+  const picture = h.context(pic.id);
+  expect(shape(picture)).toEqual([
+    "Preview",
+    "Edit",
+    "Print (gray)",
+    "-",
+    "Open With",
+    ...common,
+  ]);
+  expect(picture.querySelector(".context-default").textContent).toBe("Preview");
+  expect(s.document.activeElement.dataset.command).toBe("preview");
+  key(s.document.activeElement, "Escape");
+  const edit = h.context(file.id).querySelector('[data-command="edit"]');
+  edit.click();
+  await flushShell();
+  expect(
+    s.document.querySelector('.xp-window[data-game="__notepad"] .title-text')
+      .textContent,
+  ).toBe("note - Notepad");
+
+  const empty = fs.createFile(folder.id, "empty.bmp");
+  await flushShell();
+  const bitmap = h.context(empty.id);
+  expect(bitmap.querySelector('[data-command="preview"]').disabled).toBeTrue();
+  const paintEdit = bitmap.querySelector(".context-default");
+  expect(paintEdit.textContent).toBe("Edit");
+  paintEdit.click();
+  for (let i = 0; i < 4; i += 1) await flushShell();
+  expect(
+    s.document.querySelector('.xp-window[data-game="__paint"] .title-text')
+      .textContent,
+  ).toBe("empty - Paint");
+});
+
+test("Explorer context menus anchor to the pointer and cascade inside the desktop", async () => {
+  const { s, win, key } = await setup();
+  const { document, DOMRect, HTMLElement, MouseEvent } = s.window;
+  win.getBoundingClientRect = () => new DOMRect(100, 100, 360, 400);
+  document.getElementById("desktop").getBoundingClientRect = () =>
+    new DOMRect(0, 0, 1024, 738);
+  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.matches(".explorer-context-menu")) {
+      return new DOMRect(
+        100 + Number.parseFloat(this.style.left),
+        100 + Number.parseFloat(this.style.top),
+        160,
+        187,
+      );
+    }
+    if (this.matches(".explorer-context-menu .context-parent")) {
+      const root = this.parentElement.getBoundingClientRect();
+      return new DOMRect(root.left + 3, root.top + 3, 154, 17);
+    }
+    if (this.matches(".explorer-context-menu .context-submenu")) {
+      return new DOMRect(0, 0, 97, 91);
+    }
+    return originalRect.call(this);
+  };
+  try {
+    const open = (clientX, clientY) => {
+      win
+        .querySelector(".explorer-items")
+        .dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, clientX, clientY }),
+        );
+      return win.querySelector(".explorer-context-menu");
+    };
+    // The menu extends past both the right and bottom of the Explorer frame.
+    let menu = open(430, 480);
+    expect(menu.style.left).toBe("330px");
+    expect(menu.style.top).toBe("380px");
+    key(menu.querySelector(".context-submenu-button"), "ArrowRight");
+    let views = menu.querySelector('[data-explorer-context="view"]');
+    expect(views.style.left).toBe("152px");
+    expect(views.style.top).toBe("-3px");
+
+    // Near a desktop edge the menu flips at the pointer. Its first child
+    // then opens to the left because there is not enough space on the right.
+    menu = open(1000, 720);
+    expect(win.querySelectorAll(".explorer-context-menu")).toHaveLength(1);
+    expect(menu.style.left).toBe("740px");
+    expect(menu.style.top).toBe("433px");
+    key(menu.querySelector(".context-submenu-button"), "ArrowRight");
+    views = menu.querySelector('[data-explorer-context="view"]');
+    expect(views.style.left).toBe("-95px");
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = originalRect;
+  }
 });
 
 test("Arrange Icons By sorts the folder without losing its view", async () => {
@@ -833,6 +983,8 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
     "Arrange Icons By ▸",
     "Refresh",
     "-",
+    "Customize This Folder... (gray)",
+    "-",
     "Paste (gray)",
     "Paste Shortcut (gray)",
     "-",
@@ -888,7 +1040,7 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
   expect(h.item(file.id)).not.toBe(before);
   // Paste works when the clipboard holds a file.
   s.window.FileOperations.copy([file.id]);
-  expect(shape(backgroundMenu())[5]).toBe("Paste");
+  expect(shape(backgroundMenu())).toContain("Paste");
   await choose("paste");
   await flushShell();
   expect(children().length).toBe(3);
@@ -897,6 +1049,7 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
     shape(backgroundMenu().querySelectorAll(".context-submenu")[2]),
   ).toEqual([
     "Folder",
+    "Shortcut (gray)",
     "-",
     "Bitmap Image",
     "Text Document",

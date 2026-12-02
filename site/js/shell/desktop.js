@@ -1013,9 +1013,10 @@ const addContextMenuItem = (
   text.textContent = label;
   button.append(gutter, text);
   menu.appendChild(button);
+  return button;
 };
 
-const addContextSubmenu = (menu, label, buildItems) => {
+const addContextSubmenu = (menu, label, buildItems, place) => {
   const parent = document.createElement("div");
   parent.className = "context-parent";
   const button = document.createElement("button");
@@ -1041,6 +1042,10 @@ const addContextSubmenu = (menu, label, buildItems) => {
   const open = () => {
     parent.classList.add("open");
     button.setAttribute("aria-expanded", "true");
+    if (place) {
+      place(parent, child);
+      return;
+    }
     child.style.left = "100%";
     child.style.top = "-2px";
     const rect = child.getBoundingClientRect();
@@ -1089,15 +1094,21 @@ const addContextSeparator = (menu) => {
 
 // XP's New submenu puts Folder first and the file types after a separator,
 // by name. Upload from Computer is this site's own way to add files.
-const addNewItemSubmenu = (menu) =>
-  addContextSubmenu(menu, "New", (submenu) => {
-    addContextMenuItem(submenu, "Folder", "new-folder");
-    addContextSeparator(submenu);
-    addContextMenuItem(submenu, "Bitmap Image", "new-bitmap");
-    addContextMenuItem(submenu, "Text Document", "new-text");
-    addContextSeparator(submenu);
-    addContextMenuItem(submenu, "Upload from Computer...", "upload");
-  });
+const addNewItemSubmenu = (menu, { place, decorate } = {}) =>
+  addContextSubmenu(
+    menu,
+    "New",
+    (submenu) => {
+      addContextMenuItem(submenu, "Folder", "new-folder");
+      addContextSeparator(submenu);
+      addContextMenuItem(submenu, "Bitmap Image", "new-bitmap");
+      addContextMenuItem(submenu, "Text Document", "new-text");
+      addContextSeparator(submenu);
+      addContextMenuItem(submenu, "Upload from Computer...", "upload");
+      decorate?.(submenu);
+    },
+    place,
+  );
 
 // Makes the item that a New command names in the folder. It returns null
 // for any other command.
