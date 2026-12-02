@@ -100,8 +100,8 @@ const applicationContext = (win) => ({
   pathOf: (id) =>
     fs.getNode(id) && !fs.isInRecycleBin(id) ? fs.getPath(id) : null,
   setFileContent: (id, content, options) => fs.setContent(id, content, options),
-  writeFile: (parentId, name, content) =>
-    fileOps.writeFile(parentId, name, content),
+  writeFile: (parentId, name, content, options) =>
+    fileOps.writeFile(parentId, name, content, options),
   setWallpaper(dataUrl) {
     const desktop = document.getElementById("desktop");
     desktop.style.setProperty("--desktop-background", `url("${dataUrl}")`);

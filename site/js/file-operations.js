@@ -433,16 +433,17 @@
   // its content, and a file that took the name meanwhile gets the new
   // content. The file keeps the case of its name, like Windows. Like XP,
   // the Replace answer is the check: the file is written as it is now.
-  const writeFile = (parentId, name, content) =>
+  const writeFile = (parentId, name, content, { contentEncoding } = {}) =>
     fs.transaction(() => {
       assertWritableFolder(parentId);
       const existing = fs.findChild(parentId, name);
-      if (!existing) return fs.createFile(parentId, name, { content });
+      if (!existing)
+        return fs.createFile(parentId, name, { content, contentEncoding });
       if (existing.type !== "file")
         throw new Error(
           `Cannot create the ${name} file. A folder with the name you specified already exists. Specify a different file name.`,
         );
-      return fs.setContent(existing.id, content);
+      return fs.setContent(existing.id, content, { contentEncoding });
     });
 
   // Items dragged away leave a cut clipboard, so a later Paste never moves
@@ -659,6 +660,7 @@
       if (planned) fs.destroy(planned.id);
       return createFile(parentId, step.item.name, {
         content: step.content,
+        contentEncoding: step.item.contentEncoding,
         size: step.item.size,
       });
     };
@@ -681,6 +683,7 @@
       name: file.name,
       size: file.size,
       modified: file.lastModified,
+      contentEncoding: isTextFile(file) ? "text" : "data-url",
       read: () => readFileContent(file),
     }));
 
@@ -699,10 +702,65 @@
       });
       reader.readAsDataURL(blob);
     });
+  const isTextName = (name) => /\.(txt|log|csv|md)$/i.test(name);
+  const isTextFile = (file) =>
+    file.type.startsWith("text/") || isTextName(file.name);
   const readFileContent = (file) =>
-    file.type.startsWith("text/") || /\.(txt|log|csv|md)$/i.test(file.name)
-      ? file.text()
-      : dataUrlFromBlob(file);
+    isTextFile(file) ? file.text() : dataUrlFromBlob(file);
+
+  const downloadableFile = (id) => {
+    const node = fs.getNode(id);
+    // Folders, games and system shortcuts do not have file data to export.
+    return node?.type === "file" && !node.app && !fs.isInRecycleBin(id)
+      ? node
+      : null;
+  };
+
+  const downloadBlob = (node) => {
+    if (node.contentEncoding === "text") return new Blob([node.content]);
+    const dataUrl = /^data:([^,]*);base64,([A-Za-z0-9+/]*={0,2})$/i.exec(
+      node.content,
+    );
+    if (!dataUrl) {
+      if (node.contentEncoding === "data-url")
+        throw new Error("The saved file data is not valid.");
+      return new Blob([node.content]);
+    }
+    const [, mediaType, payload] = dataUrl;
+    // Older uploads stored the original byte count. Older Paint saves
+    // stored the URL's length. Keep literal URLs in older text files as text.
+    const originalSize = Math.floor(
+      (payload.replace(/=+$/, "").length * 3) / 4,
+    );
+    const binary =
+      node.contentEncoding === "data-url" ||
+      node.size === originalSize ||
+      (/^image\//i.test(mediaType) && !isTextName(node.name));
+    return new Blob([
+      binary
+        ? Uint8Array.from(atob(payload), (character) => character.charCodeAt(0))
+        : node.content,
+    ]);
+  };
+
+  const downloadFile = (id) => {
+    const node = downloadableFile(id);
+    if (!node) throw new Error("This file is no longer available to download.");
+    const asset = node.sample && fs.getPictureUrl(id);
+    const url = asset || URL.createObjectURL(downloadBlob(node));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = node.name;
+    link.hidden = true;
+    document.body.append(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      // Give the browser time to start reading the blob after the click.
+      if (!asset) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  };
 
   const resetForTests = () => {
     clipboard = null;
@@ -724,6 +782,8 @@
     pasteWithConflicts,
     importWithConflicts,
     importItemsFromFiles,
+    canDownload: (id) => !!downloadableFile(id),
+    downloadFile,
     createFolder,
     createFile,
     rename,

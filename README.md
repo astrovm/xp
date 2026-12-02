@@ -38,6 +38,7 @@ Installing Internet Games needs a browser with IndexedDB, OPFS, and streaming re
 
 ## Your files
 
+- **Download files to your computer.** Right-click a file on the desktop or in Explorer and select **Download to Computer**.
 - **Each document is saved on its own.** Documents are separate IndexedDB records.
 - **Old files come along.** Older localStorage files migrate automatically in a single transaction, and the old snapshot is kept as a recovery backup.
 - **Saves are real saves.** A save finishes only after the database commits it.

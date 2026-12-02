@@ -632,6 +632,7 @@
       originalName: null,
     };
     if (type === "file") {
+      node.contentEncoding = options.contentEncoding ?? "text";
       node.size = Number.isFinite(options.size)
         ? options.size
         : node.content.length;
@@ -826,7 +827,11 @@
     return node.type === "file" ? node.content : null;
   };
 
-  const setContent = (id, content, { name, expectedContent } = {}) => {
+  const setContent = (
+    id,
+    content,
+    { name, expectedContent, contentEncoding = "text" } = {},
+  ) => {
     const node = requireNode(id);
     if (node.type !== "file") {
       throw new Error(`${node.name} is not a file.`);
@@ -842,6 +847,7 @@
       node.ext = extractExtension(node.name);
     }
     node.content = String(content ?? "");
+    node.contentEncoding = contentEncoding;
     node.size = node.content.length;
     // The new content replaces the sample picture.
     delete node.sample;

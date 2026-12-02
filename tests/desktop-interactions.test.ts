@@ -43,6 +43,44 @@ describe("desktop", () => {
       "data:application/octet-stream;base64,AP+AKg==",
     );
     expect(binary.size).toBe(4);
+    expect(binary.contentEncoding).toBe("data-url");
+    expect(fs.findChild(fs.DESKTOP, "note.txt").contentEncoding).toBe("text");
+
+    const { window } = s;
+    const blobs = [];
+    const names = [];
+    window.URL.createObjectURL = (blob) => {
+      blobs.push(blob);
+      return "blob:upload";
+    };
+    window.URL.revokeObjectURL = () => {};
+    window.HTMLAnchorElement.prototype.click = function () {
+      names.push(this.download);
+    };
+    const icon = (id) =>
+      s.document.querySelector(`.desktop-icon[data-desktop-id="${id}"]`);
+    const menuFor = (id) => {
+      icon(id).dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true }),
+      );
+      return s.document.getElementById("desktop-context-menu");
+    };
+    menuFor(binary.id).querySelector('[data-action="download"]').click();
+    expect(names).toEqual(["bytes.bin"]);
+    expect([...new Uint8Array(await blobs[0].arrayBuffer())]).toEqual([
+      0, 255, 128, 42,
+    ]);
+
+    const folder = await fs.createFolder(fs.DESKTOP, "Folder");
+    expect(
+      menuFor(folder.id).querySelector('[data-action="download"]'),
+    ).toBeNull();
+    const note = fs.findChild(fs.DESKTOP, "note.txt");
+    menuFor(note.id);
+    icon(binary.id).classList.add("selected");
+    expect(
+      menuFor(note.id).querySelector('[data-action="download"]'),
+    ).toBeNull();
   });
 
   test("reports an uploaded file that the browser cannot read", async () => {

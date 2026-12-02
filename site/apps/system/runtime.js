@@ -100,6 +100,7 @@ export const createSystemRuntime = (context) => {
     context2d.drawImage(image, 0, 0);
     await fs.setContent(node.id, await encodeCanvas(canvas, node.name), {
       expectedContent: content,
+      contentEncoding: "data-url",
     });
   };
 

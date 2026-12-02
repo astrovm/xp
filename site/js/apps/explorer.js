@@ -1762,6 +1762,8 @@ const openExplorerContextMenu = (win, clientX, clientY) => {
     add("Properties", "properties", selected.length !== 1);
   } else {
     add("Open", "open", selected.length !== 1);
+    if (selected.length === 1 && fileOps.canDownload(selected[0]))
+      add("Download to Computer", "download", false);
     add("Cut", "cut", !selected.length || protectedSelection);
     add("Copy", "copy", !selected.length);
     add("Delete", "delete", !selected.length || protectedSelection);
@@ -1784,6 +1786,7 @@ const openExplorerContextMenu = (win, clientX, clientY) => {
       // focus back to the list when it closes.
       close();
       if (command === "open") openExplorerNode(win, fs.getNode(selected[0]));
+      if (command === "download") fileOps.downloadFile(selected[0]);
       if (command === "cut") fileOps.cut(selected);
       if (command === "copy") fileOps.copy(selected);
       if (command === "restore") await restoreFromRecycleBin(selected);
