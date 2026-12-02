@@ -132,6 +132,7 @@ test("Explorer remembers the newest 400 folder views and ignores bad saved views
     "not json",
     JSON.stringify({ [h.fs.MY_DOCUMENTS]: "list" }),
     JSON.stringify([[h.fs.MY_DOCUMENTS, "filmstrip"]]),
+    JSON.stringify([[h.fs.MY_DOCUMENTS, "list", "invalid order"]]),
     JSON.stringify([[7, "list"]]),
     JSON.stringify(["list"]),
   ]) {

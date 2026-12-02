@@ -566,11 +566,15 @@ test("Paint opens a new Bitmap Image with its name and saves to it, like XP", as
 
 test("Arrange Icons By sorts the folder without losing its view", async () => {
   const { s, fs, win, folder } = await setup();
+  const small = fs.createFile(folder.id, "Z small.bmp", { content: "x" });
+  await s.advanceTime(100);
   const large = fs.createFile(folder.id, "A large.txt", { content: "large" });
-  const small = fs.createFile(folder.id, "Z small.txt", { content: "x" });
   await flushShell();
   const findSort = (field) => {
     const list = win.querySelector(".explorer-items");
+    list.dispatchEvent(
+      new s.window.PointerEvent("pointerdown", { bubbles: true, button: 2 }),
+    );
     list.dispatchEvent(
       new s.window.MouseEvent("contextmenu", {
         bubbles: true,
@@ -592,6 +596,20 @@ test("Arrange Icons By sorts the folder without losing its view", async () => {
   expect(itemOrder()).toEqual([small.id, large.id]);
   expect(win.querySelector(".explorer-items").dataset.view).toBe(view);
   expect(findSort("size").getAttribute("aria-checked")).toBe("true");
+  findSort("name").click();
+  expect(itemOrder()).toEqual([large.id, small.id]);
+  findSort("type").click();
+  expect(itemOrder()).toEqual([small.id, large.id]);
+  findSort("name").click();
+  findSort("modified").click();
+  expect(itemOrder()).toEqual([small.id, large.id]);
+  fs.open(fs.MY_DOCUMENTS);
+  await flushShell();
+  fs.open(folder.id);
+  await flushShell();
+  expect(itemOrder()).toEqual([small.id, large.id]);
+  expect(win.querySelector(".explorer-items").dataset.view).toBe(view);
+  expect(findSort("modified").getAttribute("aria-checked")).toBe("true");
 });
 
 test("a right-click on the empty list opens the folder's menu, like XP", async () => {
@@ -781,6 +799,22 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
         : []),
       "Properties",
     ]);
+    if (id === fs.MY_COMPUTER) {
+      await choose("arrange-type");
+      const arrange = backgroundMenu().querySelector(
+        '[data-action="arrange-type"]',
+      );
+      expect(arrange.getAttribute("aria-checked")).toBe("true");
+      expect(
+        [...list().querySelectorAll(".explorer-group-heading")].map(
+          (el) => el.textContent,
+        ),
+      ).toEqual([
+        "Files Stored on This Computer",
+        "Hard Disk Drives",
+        "Devices with Removable Storage",
+      ]);
+    }
     h.key(s.document.activeElement, "Escape");
   }
   // Shift+F10 with nothing selected opens the same menu.

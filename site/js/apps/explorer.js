@@ -1835,10 +1835,11 @@ const renderExplorerBackgroundMenu = (menu, folderId) => {
 const runExplorerBackgroundCommand = async (win, command) => {
   const folderId = win.currentFolderId;
   if (EXPLORER_VIEWS.includes(command)) setExplorerView(folderId, command);
-  if (command.startsWith("arrange-")) {
-    const field = command.slice("arrange-".length);
-    if (explorerArrangementsFor(folderId).includes(field))
-      setExplorerLayout(folderId, explorerViewFor(folderId), field);
+  const arrangement = explorerArrangementsFor(folderId).find(
+    (field) => command === "arrange-" + field,
+  );
+  if (arrangement) {
+    setExplorerLayout(folderId, explorerViewFor(folderId), arrangement);
     return;
   }
   if (command === "refresh") renderExplorerItems(win);
@@ -2189,7 +2190,7 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
   const arrangement = explorerArrangementFor(folder.id);
   const compareItems = (a, b) => {
     let order = 0;
-    if (arrangement === "size") order = (a.size ?? 0) - (b.size ?? 0);
+    if (arrangement === "size") order = a.size - b.size;
     if (arrangement === "modified") order = a.modified - b.modified;
     if (arrangement === "type") {
       order = explorerItemDescription(a).localeCompare(

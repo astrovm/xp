@@ -1592,6 +1592,43 @@ test("Open shows the display name but opens the exact selected file", async () =
   expect((await result).id).toBe(noExtension.id);
 });
 
+test("Open does not use a stale picker selection after the file changes", async () => {
+  const s = await login(await loadShell());
+  const d = s.window.XPDialogs;
+  const fs = s.window.VirtualFS;
+  const startFolder = fs.MY_DOCUMENTS;
+  const plain = fs.createFile(startFolder, "same", { content: "plain" });
+  for (const change of [
+    (id) => fs.rename(id, "renamed.txt"),
+    (id) => fs.move(id, fs.MY_PICTURES),
+    (id) => fs.destroy(id),
+  ]) {
+    const file = fs.createFile(startFolder, "same.txt", {
+      content: "selected",
+    });
+    const result = d.openFile({ startFolder });
+    const dialog = current(s);
+    dialog.querySelector(`[data-node-id="${file.id}"]`).click();
+    expect(dialog.querySelector("#dlg-file-name").value).toBe("same");
+    change(file.id);
+    dialog.querySelector('[data-action="accept"]').click();
+    expect((await result).id).toBe(plain.id);
+  }
+
+  const file = fs.createFile(startFolder, "same.txt", { content: "selected" });
+  const result = d.openFile({ startFolder });
+  const dialog = current(s);
+  dialog.querySelector(`[data-node-id="${file.id}"]`).click();
+  const field = dialog.querySelector("#dlg-file-name");
+  // A form fill can set a value without an input event.
+  field.value = "typed.txt";
+  const replacement = fs.createFile(startFolder, "typed.txt", {
+    content: "replacement",
+  });
+  dialog.querySelector('[data-action="accept"]').click();
+  expect((await result).id).toBe(replacement.id);
+});
+
 // Like XP's MessageBox, a box with no Cancel answer has a gray close
 // button, and Esc and Alt+F4 do nothing. XP's own questions, such as
 // Confirm File Delete, close with Esc as No.
