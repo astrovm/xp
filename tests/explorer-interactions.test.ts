@@ -811,7 +811,19 @@ test("Explorer groups text and picture commands like XP and keeps the real defau
   expect(s.document.activeElement.dataset.command).toBe("preview");
   key(s.document.activeElement, "Escape");
   const edit = h.context(file.id).querySelector('[data-command="edit"]');
-  edit.click();
+  edit.focus();
+  key(edit, "Enter");
+  await flushShell();
+  expect(
+    s.document.querySelector('.xp-window[data-game="__notepad"] .title-text')
+      .textContent,
+  ).toBe("note - Notepad");
+
+  const stale = fs.createFile(folder.id, "stale.txt", { content: "text" });
+  await flushShell();
+  const staleEdit = h.context(stale.id).querySelector('[data-command="edit"]');
+  await fs.rename(stale.id, "stale.bin");
+  staleEdit.click();
   await flushShell();
   expect(
     s.document.querySelector('.xp-window[data-game="__notepad"] .title-text')
@@ -830,6 +842,45 @@ test("Explorer groups text and picture commands like XP and keeps the real defau
     s.document.querySelector('.xp-window[data-game="__paint"] .title-text')
       .textContent,
   ).toBe("empty - Paint");
+});
+
+test("Paint still accepts an embedded icon selected in All Files", async () => {
+  const h = await setup();
+  const { s, fs, folder } = h;
+  const mine = fs.createFile(folder.id, "icon.ico", {
+    content: "data:image/x-icon;base64,AAABAA==",
+    contentEncoding: "data-url",
+  });
+  const seed = fs.createFile(folder.id, "empty.bmp");
+  const create = s.document.createElement.bind(s.document);
+  const opened = [];
+  s.document.createElement = (name, ...options) => {
+    const element = create(name, ...options);
+    if (name === "img") {
+      Object.defineProperty(element, "src", {
+        set(url) {
+          if (url !== mine.content) return;
+          opened.push(url);
+          Object.defineProperties(element, {
+            naturalWidth: { value: 32 },
+            naturalHeight: { value: 32 },
+          });
+          queueMicrotask(() =>
+            element.dispatchEvent(new s.window.Event("load")),
+          );
+        },
+      });
+    }
+    return element;
+  };
+  fs.open(seed.id);
+  await flushShell();
+  const mounted =
+    s.window.__openWindowsForTest.get("__paint").mountedApplication;
+  expect(await mounted.openFile(mine)).toBeTrue();
+  expect(opened).toEqual([mine.content]);
+  const paint = s.document.querySelector('.xp-window[data-game="__paint"]');
+  expect(paint.querySelector(".title-text").textContent).toBe("icon - Paint");
 });
 
 test("Explorer context menus anchor to the pointer and cascade inside the desktop", async () => {
@@ -884,6 +935,25 @@ test("Explorer context menus anchor to the pointer and cascade inside the deskto
     key(menu.querySelector(".context-submenu-button"), "ArrowRight");
     views = menu.querySelector('[data-explorer-context="view"]');
     expect(views.style.left).toBe("-95px");
+
+    // The pointer and measured rectangles are in screen pixels even when the
+    // desktop is scaled. Submenu offsets must still be in layout pixels.
+    const desktop = document.getElementById("desktop");
+    Object.defineProperty(desktop, "offsetWidth", {
+      value: 512,
+      configurable: true,
+    });
+    try {
+      menu = open(430, 480);
+      expect(menu.style.left).toBe("165px");
+      expect(menu.style.top).toBe("190px");
+      key(menu.querySelector(".context-submenu-button"), "ArrowRight");
+      views = menu.querySelector('[data-explorer-context="view"]');
+      expect(views.style.left).toBe("73.5px");
+      expect(views.style.top).toBe("-3px");
+    } finally {
+      delete desktop.offsetWidth;
+    }
   } finally {
     HTMLElement.prototype.getBoundingClientRect = originalRect;
   }

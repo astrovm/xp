@@ -784,9 +784,13 @@ test("Thumbnails view shows pictures, and other items keep their icons", async (
   const d = s.window.XPDialogs;
   const fs = s.window.VirtualFS;
   const art = "data:image/png;base64,iVBORw0KGgo=";
-  fs.createFile(fs.MY_PICTURES, "art.png", { content: art });
+  fs.createFile(fs.MY_PICTURES, "art.png", {
+    content: art,
+    contentEncoding: "data-url",
+  });
   fs.createFile(fs.MY_PICTURES, "broken.png", {
     content: "data:image/png;base64,AAAA",
+    contentEncoding: "data-url",
   });
   fs.createFile(fs.MY_PICTURES, "notes.txt", { content: "hello" });
   const open = d.openFile({ startFolder: fs.MY_PICTURES });

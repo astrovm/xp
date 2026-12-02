@@ -1699,11 +1699,11 @@ const renderExplorerDetails = (win) => {
     modified.textContent = `Date Modified: ${new Date(node.modified).toLocaleString()}`;
     const size = document.createElement("span");
     size.textContent = `Size: ${XPDialogs.formatBytes(fs.getSize(node.id))}`;
-    body.append(size, modified);
+    body.append(modified, size);
     XPDialogs.measurePicture(node, (dimensions) => {
       const detail = document.createElement("span");
       detail.textContent = `Dimensions: ${dimensions}`;
-      size.before(detail);
+      modified.before(detail, size);
     });
   }
 };
@@ -1802,9 +1802,9 @@ const renderExplorerTree = (win) => {
 const explorerMenuSpace = () => {
   const desktop = document.getElementById("desktop");
   const bounds = desktop.getBoundingClientRect();
-  const scale = desktop.offsetWidth
-    ? bounds.width / desktop.offsetWidth || 1
-    : 1;
+  const layoutWidth = desktop.offsetWidth;
+  const scale =
+    bounds.width > 0 && layoutWidth > 0 ? bounds.width / layoutWidth : 1;
   return { bounds, scale };
 };
 

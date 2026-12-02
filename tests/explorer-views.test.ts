@@ -1691,9 +1691,19 @@ test("Explorer previews a picture in the native viewer without editing it", asyn
   expect(title()).toBe("second - Windows Picture and Fax Viewer");
   viewport.querySelector("img").dispatchEvent(new h.s.window.Event("error"));
   expect(viewport.textContent).toBe("No preview available.");
-  await h.fs.remove(first.id);
   await h.fs.remove(second.id);
+  expect(next.disabled).toBeFalse();
+  next.click();
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
   expect(next.disabled).toBeTrue();
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+    }),
+  );
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  await h.fs.remove(first.id);
   const notAPicture = h.fs.createFile(folder.id, "replaced.txt", {
     content: "text",
   });
@@ -1701,6 +1711,14 @@ test("Explorer previews a picture in the native viewer without editing it", asyn
     h.s.window.__openWindowsForTest.get("__picture-viewer").mountedApplication;
   mounted.openFile(notAPicture);
   expect(viewport.textContent).toBe("No preview available.");
+  const last = h.fs.createFile(folder.id, "last.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  previous.click();
+  expect(title()).toBe("last - Windows Picture and Fax Viewer");
+  await h.fs.remove(last.id);
+  mounted.openFile(notAPicture);
   viewport.dispatchEvent(
     new h.s.window.KeyboardEvent("keydown", {
       key: "ArrowRight",

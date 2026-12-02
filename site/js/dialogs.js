@@ -1565,6 +1565,8 @@
     ".jfif": "image/jpeg",
     ".jpe": "image/jpeg",
     ".jpeg": "image/jpeg",
+    ".ico": "image/x-icon",
+    ".cur": "image/x-icon",
     ".jpg": "image/jpeg",
     ".png": "image/png",
     ".tif": "image/tiff",
@@ -1579,10 +1581,12 @@
       ? `data:${mediaType};base64,${data.payload}`
       : null;
   };
-  const picturePreviewSource = (node) =>
-    node?.type === "file" && ![".ico", ".cur"].includes(node.ext)
+  const pictureFileSource = (node) =>
+    node?.type === "file"
       ? dataImageSource(node, PREVIEW_PICTURE_TYPES[node.ext])
       : null;
+  const picturePreviewSource = (node) =>
+    [".ico", ".cur"].includes(node?.ext) ? null : pictureFileSource(node);
   const embeddedFileIconSource = (node) =>
     [".ico", ".cur"].includes(node.ext)
       ? dataImageSource(node, "image/x-icon")
@@ -3066,6 +3070,7 @@
     progress,
     properties,
     setNodeIconFactory,
+    pictureFileSource,
     picturePreviewSource,
     embeddedFileIconSource,
     loadPicturePreview,

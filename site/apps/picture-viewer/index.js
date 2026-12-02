@@ -30,11 +30,12 @@ export const pictureViewerApplication = defineApplication({
     const pictures = () =>
       fs
         .getChildren(folderId)
-        .filter((file) => dialogs.picturePreviewSource(file))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .filter((file) => dialogs.picturePreviewSource(file));
 
     const updateNavigation = () => {
-      previous.disabled = next.disabled = pictures().length < 2;
+      previous.disabled = next.disabled = !pictures().some(
+        ({ id }) => id !== current.id,
+      );
     };
     const noPreview = () => {
       viewport.textContent = "No preview available.";
@@ -57,10 +58,15 @@ export const pictureViewerApplication = defineApplication({
       updateNavigation();
     };
     const step = (direction) => {
-      const files = pictures();
-      if (!files.length) return;
+      const files = pictures().sort((a, b) => a.name.localeCompare(b.name));
       const index = files.findIndex(({ id }) => id === current.id);
-      show(files[(index + direction + files.length) % files.length]);
+      const nextFile =
+        index === -1
+          ? direction < 0
+            ? files.at(-1)
+            : files[0]
+          : files[(index + direction + files.length) % files.length];
+      if (nextFile && nextFile.id !== current.id) show(nextFile);
     };
 
     const button = (label, action, icon) => {
