@@ -347,6 +347,13 @@ export async function loadShell({
 
   const applicationBundle = await Bun.build({
     entrypoints: [new URL("site/apps/index.js", projectDirectory).pathname],
+    // The IIFE cannot supply import.meta.url. Resolve the worker as if its
+    // client were still a standalone module, as it is in the release.
+    define: {
+      "import.meta.url": JSON.stringify(
+        new URL("site/apps/core/tiff-preview-client.js", projectDirectory).href,
+      ),
+    },
     format: "iife",
     plugins: coverageBuildPlugins,
     target: "browser",

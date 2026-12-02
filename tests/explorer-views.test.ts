@@ -1,5 +1,6 @@
 // @ts-nocheck -- Real Explorer windows driven through Happy DOM events.
 import { afterEach, expect, test } from "bun:test";
+import { coverageBuildPlugins } from "./helpers/coverage";
 import {
   cleanupShells,
   flushShell,
@@ -8,6 +9,7 @@ import {
   login,
   SHOW_EXTENSIONS,
 } from "./helpers/shell-harness";
+import { TIFF_2_BY_3_RGB } from "./helpers/tiff-fixture";
 
 afterEach(cleanupShells);
 
@@ -1573,13 +1575,41 @@ test("a folder.jpg uses the whole thumbnail cover and falls back if it cannot lo
 });
 
 test("Explorer renders TIFF pixels and keeps previous image format support", async () => {
-  const h = await openShell();
+  const workerUrl = new URL(
+    "../site/apps/core/tiff-preview-worker.js",
+    import.meta.url,
+  );
+  const bundle = await Bun.build({
+    entrypoints: [workerUrl.pathname],
+    format: "iife",
+    plugins: coverageBuildPlugins,
+    target: "browser",
+  });
+  const installWorker = new Function("self", await bundle.outputs[0].text());
+  const workers = [];
+  const h = await openShell({
+    beforeScripts(window) {
+      // Happy DOM cannot load a worker. Run the real entry with a fake scope
+      // and deliver the messages asynchronously in both directions.
+      window.Worker = class {
+        constructor(url, options) {
+          workers.push([url.href, options]);
+          this.scope = {
+            postMessage: (data) =>
+              queueMicrotask(() => this.onmessage({ data })),
+          };
+          installWorker(this.scope);
+        }
+        postMessage(source) {
+          queueMicrotask(() => this.scope.onmessage({ data: source }));
+        }
+      };
+    },
+  });
+  expect(workers).toHaveLength(0);
   const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Album");
-  // A 2 by 3 RGB TIFF with one uncompressed strip.
-  const payload =
-    "SUkqAAgAAAAKAAABBAABAAAAAgAAAAEBBAABAAAAAwAAAAIBAwADAAAAhgAAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAAjAAAABUBAwABAAAAAwAAABYBBAABAAAAAwAAABcBBAABAAAAEgAAABwBAwABAAAAAQAAAAAAAAAIAAgACADIHijIHijIHijIHijIHijIHig=";
   const photo = h.fs.createFile(folder.id, "scan.tif", {
-    content: "data:application/octet-stream;base64," + payload,
+    content: "data:application/octet-stream;base64," + TIFF_2_BY_3_RGB,
     contentEncoding: "data-url",
   });
   const damaged = h.fs.createFile(folder.id, "bad.tiff", {
@@ -1592,6 +1622,7 @@ test("Explorer renders TIFF pixels and keeps previous image format support", asy
     contentEncoding: "data-url",
   });
   await h.open(folder.id);
+  expect(workers).toEqual([[workerUrl.href, { type: "module" }]]);
   const win = h.explorer();
   const image = (file) =>
     h.item(win, file.id).querySelector(".thumbnail-picture");
@@ -1626,6 +1657,29 @@ test("Explorer renders TIFF pixels and keeps previous image format support", asy
   expect(preview()).toBe(before);
   click(webp);
   expect(preview().src).toBe(webpUrl);
+});
+
+test("Explorer shows the TIFF file icon when workers are unavailable", async () => {
+  const h = await openShell({
+    beforeScripts(window) {
+      window.Worker = undefined;
+    },
+  });
+  const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Album");
+  const photo = h.fs.createFile(folder.id, "scan.tif", {
+    content: `data:image/tiff;base64,${TIFF_2_BY_3_RGB}`,
+    contentEncoding: "data-url",
+  });
+  const png = h.fs.createFile(folder.id, "picture.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  await h.open(folder.id);
+  const win = h.explorer();
+  const icon = h.item(win, photo.id).querySelector(".explorer-item-icon img");
+  expect(icon.classList.contains("thumbnail-picture")).toBeFalse();
+  expect(icon.src).toEndWith("/GenericFile.png");
+  expect(h.item(win, png.id).querySelector(".thumbnail-picture").src).toBe(ART);
 });
 
 test("Explorer previews a picture in the native viewer without editing it", async () => {

@@ -45,6 +45,7 @@ export const FFLATE_JS_PATH = "vendor/fflate/index.js";
 export const JS_DOS_ROOT_PATH = "vendor/js-dos";
 export const WEBTORRENT_JS_PATH = "vendor/webtorrent/webtorrent.min.js";
 const TIFF_PREVIEW_PATH = "apps/core/tiff-preview.js";
+const TIFF_PREVIEW_WORKER_PATH = "apps/core/tiff-preview-worker.js";
 export const DEFAULT_UPDATE_STABILITY_DELAY_MS = 6 * 60 * 60 * 1000;
 export const SITE_ORIGIN = "https://xp.4st.li";
 /** Entry points fetched by a fixed URL; every other file is named by content. */
@@ -238,12 +239,12 @@ export async function installFflate(
   await cp(sourceJavaScript, target, { preserveTimestamps: true });
 }
 
-async function bundleTiffPreview(sourceDir: string, outputDir: string) {
-  const entry = join(sourceDir, TIFF_PREVIEW_PATH);
+async function bundleTiffPreviewWorker(sourceDir: string, outputDir: string) {
+  const entry = join(sourceDir, TIFF_PREVIEW_WORKER_PATH);
   if (!(await isFile(entry))) return;
 
-  // Bundle only the lazy decoder. The content-addressing step still rewrites
-  // the callers' import paths and includes this file in the offline cache.
+  // Bundle the decoder into the worker. Content addressing rewrites the
+  // worker URL in its client, and the offline cache includes the bundle.
   const result = await Bun.build({
     entrypoints: [entry],
     target: "browser",
@@ -252,13 +253,16 @@ async function bundleTiffPreview(sourceDir: string, outputDir: string) {
     throw: false,
   });
   if (!result.success) {
-    throw new Error(`Could not bundle TIFF preview: ${result.logs.join("\n")}`);
+    throw new Error(
+      `Could not bundle TIFF preview worker: ${result.logs.join("\n")}`,
+    );
   }
   const license = await readFile(join(FFLATE_SOURCE, "LICENSE"), "utf8");
   await Bun.write(
-    join(outputDir, TIFF_PREVIEW_PATH),
+    join(outputDir, TIFF_PREVIEW_WORKER_PATH),
     new Blob([`/*\n${license.trim()}\n*/\n`, result.outputs[0]]),
   );
+  await rm(join(outputDir, TIFF_PREVIEW_PATH), { force: true });
 }
 
 export async function installJsDos(
@@ -1156,7 +1160,7 @@ export async function build({
       preserveTimestamps: true,
     });
     const paths = new BuildPaths(stagingDir);
-    await bundleTiffPreview(resolvedSource, stagingDir);
+    await bundleTiffPreviewWorker(resolvedSource, stagingDir);
     await installFflate(stagingDir);
     await installJsDos(stagingDir);
     await installWebtorrent(stagingDir);

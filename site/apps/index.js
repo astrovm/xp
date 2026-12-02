@@ -3,6 +3,7 @@ import { accessoryApplications } from "./catalog/accessories.js";
 import { systemToolApplications } from "./catalog/system-tools.js";
 import { systemApplications } from "./catalog/system-applications.js";
 import { createApplicationRegistry } from "./core/registry.js";
+import { createTiffPreviewDecoder } from "./core/tiff-preview-client.js";
 import { pictureViewerApplication } from "./picture-viewer/index.js";
 import { applicationMetadata as paintMetadata } from "./paint/metadata.js";
 const paintApplication = defineLazyApplication(paintMetadata, () =>
@@ -63,8 +64,5 @@ export const applicationRegistry = createApplicationRegistry([
   pinballApplication,
 ]);
 
-window.XPDialogs.setTiffPreviewDecoder(async (source) => {
-  const { decodeTiffPreview } = await import("./core/tiff-preview.js");
-  return decodeTiffPreview(source);
-});
+window.XPDialogs.setTiffPreviewDecoder(createTiffPreviewDecoder());
 window.AstroShellApplications.install(applicationRegistry);
