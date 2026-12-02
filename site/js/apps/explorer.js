@@ -1962,7 +1962,7 @@ const renderExplorerItemMenu = (menu, selected, recycle) => {
 
   const node = single ? fs.getNode(selected[0]) : null;
   const editor = explorerItemEditor(node);
-  const canPreview = Boolean(node && fs.getPictureUrl(node.id));
+  const canPreview = Boolean(node && XPDialogs.picturePreviewSource(node));
   const picture = canPreview || editor?.id === "__paint";
   if (picture) {
     add("Preview", "preview", {

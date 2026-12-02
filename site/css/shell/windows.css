@@ -2451,7 +2451,8 @@ html[data-xp-menu-transition="scroll"]
   box-sizing: border-box;
   max-width: 100%;
   max-height: 100%;
-  border: 1px solid #000;
+  outline: 1px solid #000;
+  outline-offset: -1px;
 }
 
 .picture-viewer-actual-size img {

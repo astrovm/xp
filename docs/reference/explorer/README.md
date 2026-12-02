@@ -83,9 +83,21 @@ position and size. It builds on the shared window and dialog pass.
   item that gets the focus becomes the mark (Wine `set_main_item`).
 - A right-click on the empty part of the list, or Shift+F10 with nothing
   selected, opens the folder's menu: **View**, **Arrange Icons By**,
-  **Refresh**, **Paste**, **Paste Shortcut**, **New** and **Properties**.
-  **Arrange Icons By** remembers the order for that folder independently of
-  its view.
+  **Refresh**, **Customize This Folder**, **Paste**, **Paste Shortcut**,
+  **New** and **Properties**. **Arrange Icons By** remembers the order for
+  that folder independently of its view. The folder and item menus use
+  XP's 17-pixel rows, label gutter, separators, default command and submenus.
+  They can extend past the Explorer window, but stay on screen.
+- A second reference pass used a mixed-file folder in XP Professional SP3,
+  build 2600. **Thumbnails** and the **Filmstrip** show picture pixels.
+  Other views keep the file type icon. ICO and CUR files show their own
+  icon in both kinds of view. **Tiles** and the **Details** task pane show
+  picture dimensions. A folder with `Folder.jpg` shows it on the whole
+  thumbnail cover instead of using four smaller pictures.
+- Double-click a picture in Explorer or select **Preview** to open the
+  read-only **Windows Picture and Fax Viewer**. **Edit** still opens Paint
+  for the picture types it can edit. The viewer can fit the picture, show
+  it at actual size and step through the pictures in the folder.
 
 ## Astro XP adaptations
 
@@ -93,14 +105,14 @@ position and size. It builds on the shared window and dialog pass.
   network or favorites. Tools has only Folder Options, and Folder Options
   has only its View tab with "Hide extensions for known file types".
 - **Arrange Icons By** sorts by name, size, type or date modified. It has
-  no manual placement or grouping actions. **Customize This Folder** is
-  omitted, and **Paste Shortcut** stays gray.
+  no manual placement or grouping actions. **Customize This Folder** and
+  **Paste Shortcut** stay gray.
 - The folder's menu has no Undo, because Explorer here cannot undo a
   move, a copy, a rename or a delete.
-- The **New** submenu of the folder and of the desktop has no Shortcut,
-  because the simulation makes no shortcut files. It lists only Bitmap
-  Image and Text Document, the two file types that the simulation can
-  make, and adds Upload from Computer.
+- The folder's **New** submenu has a disabled **Shortcut** item. It makes
+  folders, bitmap images and text documents, and adds **Upload from
+  Computer**. **Send To → Download to Computer** downloads a copy of a
+  file to the browser.
 - Tasks with no simulation behind them are omitted: Publish this folder to
   the Web, Share this folder, slide shows, printing, and online ordering.
   They were shown disabled before.
@@ -108,5 +120,9 @@ position and size. It builds on the shared window and dialog pass.
 ## Remaining differences
 
 - Text rasterization differs from XP by about 1px.
+- The XP VM produced a thumbnail for a legacy AVI that current browsers
+  cannot decode. Astro XP shows the file icon for unsupported formats.
+  Printing, slide shows and other Windows integrations are not part of the
+  picture viewer.
 - The Details section starts expanded; XP remembers whether each section was
   collapsed.
