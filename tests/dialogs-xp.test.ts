@@ -861,7 +861,9 @@ test("Save adds the default extension before it looks for a file to replace", as
   };
   const replacing = save("readme");
   await flushShell();
-  expect(current(s).textContent).toContain("readme.txt already exists.");
+  expect(current(s).textContent).toContain(
+    `${fs.getPath(readme.id)} already exists.`,
+  );
   current(s).querySelector('[data-action="yes"]').click();
   expect(await replacing).toEqual({
     parentId: fs.MY_DOCUMENTS,
@@ -1498,10 +1500,7 @@ test("F2 renames a file in the Open and Save As lists, with Explorer's rules", a
   expect(await open).toBeNull();
 });
 
-// With XP's default, the list hides the extension of a known type, and
-// its rename box works like Explorer's. The File name box gets the full
-// name, like FILEDLG95_FILENAME_FillFromSelection in Wine and ReactOS,
-// which asks for SHGDN_INFOLDER | SHGDN_FORPARSING.
+// Native XP shows the display name in both the list and the File name box.
 test("with extensions hidden, the Open and Save As lists rename like Explorer, like XP", async () => {
   const s = await login(await loadShell());
   const d = s.window.XPDialogs;
@@ -1526,9 +1525,9 @@ test("with extensions hidden, the Open and Save As lists rename like Explorer, l
   };
   expect([label(text), label(doc)]).toEqual(["a", "a"]);
   item(doc).click();
-  expect(name.value).toBe("a.doc");
+  expect(name.value).toBe("a");
   item(text).click();
-  expect(name.value).toBe("a.txt");
+  expect(name.value).toBe("a");
   // An empty box keeps the old name, with no message.
   for (const value of ["", " . "]) {
     await rename(value);
@@ -1548,23 +1547,49 @@ test("with extensions hidden, the Open and Save As lists rename like Explorer, l
     key(s, "Escape");
     await flushShell();
   }
-  // The extension comes back after the typed name loses its periods at
-  // the end, so nothing asks about it.
+  // The typed period stays before the extension, so nothing asks about it.
   await rename("b.");
   expect(current(s) === dialog).toBeTrue();
-  expect(fs.getNode(text.id).name).toBe("b.txt");
-  expect(label(text)).toBe("b");
+  expect(fs.getNode(text.id).name).toBe("b..txt");
+  expect(label(text)).toBe("b.");
   // A double-click opens the item that it names, also next to a.doc.
   fs.rename(text.id, "a.txt");
   await flushShell();
   item(text).dispatchEvent(new s.window.MouseEvent("dblclick"));
   await flushShell();
-  // The replace question names the file as the File name box does.
+  // The replace question uses the actual file name.
   expect(current(s).querySelector(".dlg-text").textContent).toBe(
-    "a.txt already exists.\nDo you want to replace it?",
+    `${fs.getPath(text.id)} already exists.\nDo you want to replace it?`,
   );
   key(s, "y");
   expect(await result).toMatchObject({ name: "a.txt", existingId: text.id });
+});
+
+test("Open shows the display name but opens the exact selected file", async () => {
+  const s = await login(await loadShell());
+  const d = s.window.XPDialogs;
+  const fs = s.window.VirtualFS;
+  const text = fs.createFile(fs.MY_DOCUMENTS, "same.txt", { content: "text" });
+  const doc = fs.createFile(fs.MY_DOCUMENTS, "same.doc", { content: "doc" });
+  const noExtension = fs.createFile(fs.MY_DOCUMENTS, "same", {
+    content: "other",
+  });
+  for (const selected of [doc, text]) {
+    const result = d.openFile({ startFolder: fs.MY_DOCUMENTS });
+    const dialog = current(s);
+    dialog.querySelector(`[data-node-id="${selected.id}"]`).click();
+    expect(dialog.querySelector("#dlg-file-name").value).toBe("same");
+    dialog.querySelector('[data-action="accept"]').click();
+    expect((await result).id).toBe(selected.id);
+  }
+  const result = d.openFile({ startFolder: fs.MY_DOCUMENTS });
+  const dialog = current(s);
+  dialog.querySelector(`[data-node-id="${doc.id}"]`).click();
+  const name = dialog.querySelector("#dlg-file-name");
+  name.value = "same";
+  name.dispatchEvent(new s.window.Event("input", { bubbles: true }));
+  dialog.querySelector('[data-action="accept"]').click();
+  expect((await result).id).toBe(noExtension.id);
 });
 
 // Like XP's MessageBox, a box with no Cancel answer has a gray close

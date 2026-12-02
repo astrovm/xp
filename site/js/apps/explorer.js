@@ -1109,6 +1109,12 @@ const EXPLORER_VIEW_LABELS = {
   list: "List",
   details: "Details",
 };
+const EXPLORER_ARRANGEMENTS = {
+  name: "Name",
+  size: "Size",
+  type: "Type",
+  modified: "Modified",
+};
 const EXPLORER_VIEWS_KEY = "explorerFolderViews";
 const MAX_EXPLORER_VIEWS = 400;
 const readExplorerViews = () =>
@@ -1121,29 +1127,41 @@ const readExplorerViews = () =>
         (entry) =>
           Array.isArray(entry) &&
           typeof entry[0] === "string" &&
-          EXPLORER_VIEWS.includes(entry[1]),
+          EXPLORER_VIEWS.includes(entry[1]) &&
+          (entry[2] === undefined ||
+            Object.hasOwn(EXPLORER_ARRANGEMENTS, entry[2])),
       ),
   );
 const explorerViewsFor = (folderId) =>
   XPDialogs.isPictureFolder(folderId)
     ? EXPLORER_VIEWS
     : EXPLORER_VIEWS.filter((view) => view !== "filmstrip");
+const savedExplorerLayout = (folderId) =>
+  readExplorerViews().find(([id]) => id === folderId);
 const explorerViewFor = (folderId) => {
-  const saved = readExplorerViews().find(([id]) => id === folderId)?.[1];
+  const saved = savedExplorerLayout(folderId)?.[1];
   if (explorerViewsFor(folderId).includes(saved)) return saved;
   if (folderId === fs.SAMPLE_PICTURES) return "filmstrip";
   return XPDialogs.isPictureFolder(folderId) ? "thumbnails" : "tiles";
 };
-// Every Explorer window on the folder switches to the new view.
-const setExplorerView = (folderId, view) => {
+const explorerArrangementFor = (folderId) => savedExplorerLayout(folderId)?.[2];
+const explorerArrangementsFor = (folderId) =>
+  folderId === fs.MY_COMPUTER
+    ? ["name", "type"]
+    : Object.keys(EXPLORER_ARRANGEMENTS);
+// Every Explorer window on the folder switches to the new layout.
+const setExplorerLayout = (folderId, view, arrangement) => {
   const views = readExplorerViews().filter(([id]) => id !== folderId);
-  views.push([folderId, view]);
+  views.push(arrangement ? [folderId, view, arrangement] : [folderId, view]);
   writeJsonStorage(EXPLORER_VIEWS_KEY, views.slice(-MAX_EXPLORER_VIEWS));
   openWindows.forEach((other) => {
     if (other.type === "system" && other.currentFolderId === folderId)
       renderExplorerItems(other);
   });
 };
+
+const setExplorerView = (folderId, view) =>
+  setExplorerLayout(folderId, view, explorerArrangementFor(folderId));
 
 // Filmstrip shows one picture large over a strip of thumbnails, like XP.
 // It shows the selected item, or the first item when none is selected.
@@ -1766,10 +1784,9 @@ const renderExplorerTree = (win) => {
   giveKeysBack(tree.querySelector(".explorer-tree-item.active") || tree);
 };
 
-// XP's menu for the empty part of a folder. Arrange Icons By and Customize
-// This Folder are left out: this Explorer cannot sort a folder or change
-// its look. Paste Shortcut stays gray, as on the desktop, because the
-// simulation has no shortcut files to make.
+// XP's menu for the empty part of a folder. This Explorer can sort the
+// list but cannot change a folder's appearance or switch off auto arrange.
+// Paste Shortcut stays gray, as on the desktop.
 const renderExplorerBackgroundMenu = (menu, folderId) => {
   const writable = ![fs.RECYCLE_BIN, fs.MY_COMPUTER].includes(folderId);
   const view = explorerViewFor(folderId);
@@ -1782,6 +1799,20 @@ const renderExplorerBackgroundMenu = (menu, folderId) => {
     ),
   );
   addContextSeparator(menu);
+  const arrangement = explorerArrangementFor(folderId) || "name";
+  addContextSubmenu(menu, "Arrange Icons By", (submenu) =>
+    explorerArrangementsFor(folderId).forEach((field) =>
+      addContextMenuItem(
+        submenu,
+        EXPLORER_ARRANGEMENTS[field],
+        "arrange-" + field,
+        {
+          radio: true,
+          checked: field === arrangement,
+        },
+      ),
+    ),
+  );
   addContextMenuItem(menu, "Refresh", "refresh");
   addContextSeparator(menu);
   if (writable) {
@@ -1802,6 +1833,12 @@ const renderExplorerBackgroundMenu = (menu, folderId) => {
 const runExplorerBackgroundCommand = async (win, command) => {
   const folderId = win.currentFolderId;
   if (EXPLORER_VIEWS.includes(command)) setExplorerView(folderId, command);
+  if (command.startsWith("arrange-")) {
+    const field = command.slice("arrange-".length);
+    if (explorerArrangementsFor(folderId).includes(field))
+      setExplorerLayout(folderId, explorerViewFor(folderId), field);
+    return;
+  }
   if (command === "refresh") renderExplorerItems(win);
   if (command === "paste") return pasteIntoFolder(folderId);
   if (command === "upload") uploadIntoFolder(folderId, () => {});
@@ -2147,6 +2184,18 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
     fs.DRIVE_D,
     fs.DRIVE_F,
   ];
+  const arrangement = explorerArrangementFor(folder.id);
+  const compareItems = (a, b) => {
+    let order = 0;
+    if (arrangement === "size") order = (a.size ?? 0) - (b.size ?? 0);
+    if (arrangement === "modified") order = a.modified - b.modified;
+    if (arrangement === "type") {
+      order = explorerItemDescription(a).localeCompare(
+        explorerItemDescription(b),
+      );
+    }
+    return order || a.name.localeCompare(b.name);
+  };
   const children = [
     ...(folder.id === fs.MY_COMPUTER
       ? [fs.getNode(fs.SHARED_DOCUMENTS), fs.getNode(fs.MY_DOCUMENTS)]
@@ -2158,9 +2207,11 @@ const renderExplorerItems = (win, contentRoot = win.el) => {
       folder.id === fs.MY_COMPUTER
         ? myComputerGroupOrder.indexOf(myComputerGroup(a)) -
             myComputerGroupOrder.indexOf(myComputerGroup(b)) ||
-          myComputerOrder.indexOf(a.id) - myComputerOrder.indexOf(b.id)
+          (arrangement
+            ? compareItems(a, b)
+            : myComputerOrder.indexOf(a.id) - myComputerOrder.indexOf(b.id))
         : (a.type === "folder" ? 0 : 1) - (b.type === "folder" ? 0 : 1) ||
-          a.name.localeCompare(b.name),
+          compareItems(a, b),
     );
 
   if (!children.length) {

@@ -229,6 +229,15 @@ const click = async (element) => {
   element.click();
   await settle();
 };
+const closeUnownedDialog = async (s) => {
+  const dialog = s.window.XPDialogs.createDialog({
+    modal: false,
+    standalone: true,
+  });
+  dialog.el.querySelector(".close-btn").focus();
+  dialog.close();
+  await settle();
+};
 
 test("the window or the question that Run starts takes the keys, like XP", async () => {
   const s = await login(await loadShell());
@@ -236,17 +245,17 @@ test("the window or the question that Run starts takes the keys, like XP", async
   const has = (element) => element.contains(s.document.activeElement);
   const windowOf = (id) =>
     s.document.querySelector(`.xp-window[data-game="${id}"]`);
-  const startButton = s.document.getElementById("start-button");
-  // Cancel starts nothing. The Start button gets the keys back.
+  const desktop = s.document.getElementById("desktop-icons");
+  // Cancel starts nothing. The desktop gets the keys.
   await click((await openRun(s)).querySelector('[data-action="cancel"]'));
-  expect(s.document.activeElement === startButton).toBeTrue();
+  expect(s.document.activeElement === desktop).toBeTrue();
   // A command that fails shows an error box. After it, Run has the keys,
-  // and after Run, the Start button.
+  // and after Run, the desktop.
   await runFromStart(s, "nosuch");
   await click(lastDialog(s).querySelector('[data-action="ok"]'));
   expect(has(s.document.querySelector(".run-dialog"))).toBeTrue();
   await click(s.document.querySelector('.run-dialog [data-action="cancel"]'));
-  expect(s.document.activeElement === startButton).toBeTrue();
+  expect(s.document.activeElement === desktop).toBeTrue();
   // The window that Run starts is the foreground window, with the keys.
   await runFromStart(s, `explorer ${fs.getPath(fs.MY_DOCUMENTS)}`);
   const explorer = [
@@ -1068,12 +1077,8 @@ test("a press on a disabled window leaves it inactive, like XP", async () => {
   }
 });
 
-// Like ReactOS (CanBeMinimized in traywnd.cpp needs IsWindowEnabled),
-// Show the Desktop and Minimize All leave a disabled window; here its sheet
-// also stays visible because the shell cannot show a minimized dialog.
-// The other windows minimize, and come back with Show the Desktop. The
-// desktop gets the keys, and a press on the sheet gives them back.
-test("Show the Desktop and Minimize All leave a disabled window, like ReactOS", async () => {
+// Show the Desktop hides the disabled owner and sheet. Win+M leaves both.
+test("Show the Desktop hides a Folder Options sheet but Minimize All leaves it", async () => {
   const s = await login(await loadShell());
   const notepad = await openNotepad(s);
   const folder = await openMyDocuments(s);
@@ -1082,11 +1087,14 @@ test("Show the Desktop and Minimize All leave a disabled window, like ReactOS", 
   const sheetHasKeys = () => folderOptions.contains(s.document.activeElement);
   await showDesktop(s);
   expect(shown(notepad)).toBeFalse();
-  expect(shown(folder)).toBeTrue();
-  expect(overlayOf(folderOptions).hidden).toBeFalse();
+  expect(shown(folder)).toBeFalse();
+  expect(overlayOf(folderOptions).hidden).toBeTrue();
+  expect(s.document.activeElement.id).toBe("desktop-icons");
   expect(sheetHasKeys()).toBeFalse();
   await showDesktop(s);
   expect(shown(notepad)).toBeTrue();
+  expect(shown(folder)).toBeTrue();
+  expect(overlayOf(folderOptions).hidden).toBeFalse();
   await press(s, folderOptions.querySelector(".title-bar"));
   expect(sheetHasKeys()).toBeTrue();
   s.window.history.replaceState(null, "", "#");
@@ -1170,10 +1178,10 @@ test("the keys go to the window below, not to a topmost Task Manager, like XP", 
   await press(s, folder.querySelector(".title-bar"));
   await press(s, folder.querySelector(".close-btn"));
   expect(s.document.activeElement === editor).toBeTrue();
-  // Run from Start, then Cancel.
+  // Run from Start returns to the desktop even with a topmost window.
   await press(s, taskManager.querySelector(".title-bar"));
   await press(s, (await openRun(s)).querySelector('[data-action="cancel"]'));
-  expect(s.document.activeElement === editor).toBeTrue();
+  expect(s.document.activeElement.id).toBe("desktop-icons");
   const startTask = async (command) => {
     await press(s, taskManager.querySelector(".title-bar"));
     await click(taskManager.querySelector('[data-tm-command="new-task"]'));
@@ -1202,9 +1210,9 @@ test("the keys go to the window below, not to a topmost Task Manager, like XP", 
     s.document.querySelector('.run-dialog [data-action="cancel"]'),
   );
   expect(has(taskManager)).toBeTrue();
-  // With no other window, the topmost Task Manager gets them.
+  // With no other window, a generic dialog gives them to Task Manager.
   await press(s, notepad.querySelector(".close-btn"));
-  await press(s, (await openRun(s)).querySelector('[data-action="cancel"]'));
+  await closeUnownedDialog(s);
   expect(has(taskManager)).toBeTrue();
 });
 
@@ -1240,9 +1248,28 @@ test("a dialog whose control is gone gives the keys to its owner window, like XP
   expect(notepad.classList.contains("active")).toBeFalse();
 });
 
-// XP gives the keys of a dialog with no owner, such as Run, to the next
-// window in z-order: here the window or modeless dialog used last.
-test("a dialog with no owner gives the keys to the window or dialog used last, like XP", async () => {
+test("dismissing Run from Start gives the keys to the desktop", async () => {
+  const s = await login(await loadShell());
+  const folder = await openMyDocuments(s);
+  expect(folder.contains(s.document.activeElement)).toBeTrue();
+
+  let run = await openRun(s);
+  key(s, run.querySelector(".shell-dialog-input"), "Escape");
+  await settle();
+  expect(s.document.activeElement.id).toBe("desktop-icons");
+  expect(folder.classList.contains("active")).toBeFalse();
+
+  await press(s, folder.querySelector(".title-bar"));
+  await runFromStart(s, "nosuchprogram");
+  await click(lastDialog(s).querySelector('[data-action="ok"]'));
+  run = s.document.querySelector(".run-dialog");
+  expect(run.contains(s.document.activeElement)).toBeTrue();
+  await press(s, run.querySelector('[data-action="cancel"]'));
+  expect(s.document.activeElement.id).toBe("desktop-icons");
+  expect(folder.classList.contains("active")).toBeFalse();
+});
+
+test("Run keeps keys on the existing window it opens", async () => {
   const s = await login(await loadShell());
   const fs = s.window.VirtualFS;
   const has = (element) => element.contains(s.document.activeElement);
@@ -1250,23 +1277,7 @@ test("a dialog with no owner gives the keys to the window or dialog used last, l
   const notepad = await openNotepad(s);
   const editor = notepad.querySelector("textarea");
   expect(s.document.activeElement === editor).toBeTrue();
-  // Run on the active window: the program that it starts is that window.
   await runFromStart(s, "notepad");
-  expect(s.document.activeElement === editor).toBeTrue();
-  expect(active(notepad)).toBeTrue();
-  // Cancel and Escape give the keys back to the window used last.
-  await click((await openRun(s)).querySelector('[data-action="cancel"]'));
-  expect(s.document.activeElement === editor).toBeTrue();
-  key(s, (await openRun(s)).querySelector(".shell-dialog-input"), "Escape");
-  await settle();
-  expect(s.document.activeElement === editor).toBeTrue();
-  // Also after a command that fails and its error box.
-  await runFromStart(s, "nosuch");
-  await click(lastDialog(s).querySelector('[data-action="ok"]'));
-  const run = s.document.querySelector(".run-dialog");
-  expect(has(run)).toBeTrue();
-  expect(active(notepad)).toBeFalse();
-  await click(run.querySelector('[data-action="cancel"]'));
   expect(s.document.activeElement === editor).toBeTrue();
   expect(active(notepad)).toBeTrue();
   // A folder window that is active, and Run with its path.
@@ -1286,31 +1297,6 @@ test("a dialog with no owner gives the keys to the window or dialog used last, l
   await runFromStart(s, "taskmgr");
   expect(has(taskManager)).toBeTrue();
   expect(active(taskManager)).toBeTrue();
-  await click(taskManager.querySelector(".close-btn"));
-  // Run, then Properties, then Notepad, then Run again: Cancel in Run
-  // gives the keys to Notepad, not to Properties.
-  const runAgain = await openRun(s);
-  const properties = await openProperties(s);
-  notepad.dispatchEvent(
-    new s.window.PointerEvent("pointerdown", { bubbles: true }),
-  );
-  editor.focus();
-  await settle();
-  runAgain.querySelector(".shell-dialog-input").focus();
-  await click(runAgain.querySelector('[data-action="cancel"]'));
-  expect(s.document.activeElement === editor).toBeTrue();
-  expect(active(notepad)).toBeTrue();
-  // With no window and no other dialog, the Start button gets the keys
-  // back, and a Run that a closed Run opened gives them to the desktop.
-  key(s, properties.querySelector("button"), "Escape");
-  await settle();
-  for (const win of s.document.querySelectorAll(".xp-window[data-game]"))
-    await click(win.querySelector(".close-btn"));
-  await click((await openRun(s)).querySelector('[data-action="cancel"]'));
-  expect(s.document.activeElement.id).toBe("start-button");
-  await runFromStart(s, "run");
-  await click(s.document.querySelector('.run-dialog [data-action="cancel"]'));
-  expect(s.document.activeElement.id).toBe("desktop-icons");
 });
 
 test("Log Off closes Run", async () => {
@@ -1462,7 +1448,8 @@ test("a closing dialog does not give the keys to a hidden dialog", async () => {
   calculator.querySelector(".minimize-btn").click();
   await settle();
   expect(statistics.hidden).toBeTrue();
-  await click((await openRun(s)).querySelector('[data-action="cancel"]'));
+  s.document.getElementById("start-button").focus();
+  await closeUnownedDialog(s);
   expect(s.document.activeElement.id).toBe("start-button");
 });
 
@@ -1482,7 +1469,7 @@ test("a closing dialog gives the keys to the dialog used last, not to the newest
   const folderOptions = s.document.querySelector(".folder-options-dialog");
   properties.querySelector("button").focus();
   await settle();
-  await click((await openRun(s)).querySelector('[data-action="cancel"]'));
+  await closeUnownedDialog(s);
   expect(properties.contains(s.document.activeElement)).toBeTrue();
   expect(folderOptions.contains(s.document.activeElement)).toBeFalse();
 });
@@ -1729,7 +1716,7 @@ test("Move/Size teardown handles disabled windows, pointercancel, blur, and righ
   const editor = notepad.querySelector("textarea");
   editor.focus();
   await settle();
-  const notepadZBefore = Number(notepad.style.zIndex);
+  const notepadZBefore = layer(notepad);
   key(s, editor, " ", { altKey: true, code: "Space" });
   await settle();
   s.document.querySelector('#window-system-menu [data-command="move"]').click();
@@ -1737,8 +1724,12 @@ test("Move/Size teardown handles disabled windows, pointercancel, blur, and righ
   userClick(folder);
   await settle();
   expect(notepad.classList.contains("active")).toBeTrue();
-  expect(Number(folderOptions.style.zIndex)).toBeLessThan(notepadZBefore + 1);
+  expect(layer(overlayOf(folderOptions))).toBeLessThan(notepadZBefore);
   expect(folderOptions.classList.contains("active")).toBeFalse();
+  const minimize = notepad.querySelector(".minimize-btn");
+  minimize.focus();
+  expect(s.document.activeElement).toBe(minimize);
+  editor.focus();
 
   // 2. Right-click ending Move mode on the desktop must not open the desktop
   // context menu or fire auxclick.
@@ -1776,7 +1767,7 @@ test("Move/Size teardown handles disabled windows, pointercancel, blur, and righ
   await settle();
   dispatchPointer(cancel, "pointerdown");
   dispatchPointer(cancel, "pointercancel");
-  await settle();
+  expect(dispatchPointer(cancel, "mousedown")).toBeTrue();
   userClick(cancel);
   await settle();
   expect(folderOptions.isConnected).toBeFalse();
@@ -1791,8 +1782,10 @@ test("Move/Size teardown handles disabled windows, pointercancel, blur, and righ
   key(s, s.document.activeElement, "m");
   await settle();
   dispatchPointer(cancel2, "pointerdown");
+  cancel2.dispatchEvent(new s.window.Event("blur"));
+  expect(dispatchPointer(cancel2, "mousedown")).toBeFalse();
   s.window.dispatchEvent(new s.window.Event("blur"));
-  await settle();
+  expect(dispatchPointer(cancel2, "mousedown")).toBeTrue();
   userClick(cancel2);
   await settle();
   expect(folderOptions2.isConnected).toBeFalse();

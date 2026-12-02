@@ -564,6 +564,36 @@ test("Paint opens a new Bitmap Image with its name and saves to it, like XP", as
   expect(s.document.activeElement === h.item(pic.id)).toBeTrue();
 });
 
+test("Arrange Icons By sorts the folder without losing its view", async () => {
+  const { s, fs, win, folder } = await setup();
+  const large = fs.createFile(folder.id, "A large.txt", { content: "large" });
+  const small = fs.createFile(folder.id, "Z small.txt", { content: "x" });
+  await flushShell();
+  const findSort = (field) => {
+    const list = win.querySelector(".explorer-items");
+    list.dispatchEvent(
+      new s.window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    return win.querySelector(`[data-action="arrange-${field}"]`);
+  };
+  const itemOrder = () =>
+    [...win.querySelectorAll(".explorer-item")]
+      .map((entry) => entry.dataset.nodeId)
+      .filter((id) => [large.id, small.id].includes(id));
+  const view = win.querySelector(".explorer-items").dataset.view;
+  expect(itemOrder()).toEqual([large.id, small.id]);
+  const sortSize = findSort("size");
+  expect(sortSize?.textContent.trim()).toBe("Size");
+  sortSize.click();
+  await flushShell();
+  expect(itemOrder()).toEqual([small.id, large.id]);
+  expect(win.querySelector(".explorer-items").dataset.view).toBe(view);
+  expect(findSort("size").getAttribute("aria-checked")).toBe("true");
+});
+
 test("a right-click on the empty list opens the folder's menu, like XP", async () => {
   const h = await setup();
   const { s, fs, win, folder, file } = h;
@@ -608,6 +638,7 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
   expect(shape(backgroundMenu())).toEqual([
     "View ▸",
     "-",
+    "Arrange Icons By ▸",
     "Refresh",
     "-",
     "Paste (gray)",
@@ -620,6 +651,8 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
   expect(selected()).toEqual([]);
   // The keys move among the menu's own items, not into a submenu.
   expect(s.document.activeElement.textContent).toBe("View");
+  h.key(s.document.activeElement, "ArrowDown");
+  expect(s.document.activeElement.textContent).toBe("Arrange Icons By");
   h.key(s.document.activeElement, "ArrowDown");
   expect(s.document.activeElement.dataset.action).toBe("refresh");
   // The gray Paste items take no focus.
@@ -663,13 +696,13 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
   expect(h.item(file.id)).not.toBe(before);
   // Paste works when the clipboard holds a file.
   s.window.FileOperations.copy([file.id]);
-  expect(shape(backgroundMenu())[4]).toBe("Paste");
+  expect(shape(backgroundMenu())[5]).toBe("Paste");
   await choose("paste");
   await flushShell();
   expect(children().length).toBe(3);
   // New makes the item, selects only it and opens its name for a change.
   expect(
-    shape(backgroundMenu().querySelectorAll(".context-submenu")[1]),
+    shape(backgroundMenu().querySelectorAll(".context-submenu")[2]),
   ).toEqual([
     "Folder",
     "-",
@@ -741,6 +774,7 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
     expect(shape(backgroundMenu())).toEqual([
       "View ▸",
       "-",
+      "Arrange Icons By ▸",
       "Refresh",
       "-",
       "Properties",

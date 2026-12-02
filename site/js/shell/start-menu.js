@@ -130,12 +130,20 @@ let openRun = null;
 // Each Open box gets its own ids, because Run and Create New Task can be
 // open at the same time.
 let runDialogCount = 0;
-const openRunDialog = ({ title = "Run", modal = false } = {}) => {
+const openRunDialog = ({
+  title = "Run",
+  modal = false,
+  fromStart = false,
+} = {}) => {
   if (!modal && openRun) {
     openRun.activate();
     return;
   }
-  const dialog = XPDialogs.createDialog({ title, modal });
+  const dialog = XPDialogs.createDialog({
+    title,
+    modal,
+    returnToDesktop: fromStart,
+  });
   if (!modal) {
     openRun = dialog;
     dialog.onResult(() => {
@@ -619,7 +627,7 @@ const startDestinationActions = {
   computer: () => openSystemWindow("__my-computer"),
   controlPanel: openControlPanel,
   search: openSearchDialog,
-  run: openRunDialog,
+  run: () => openRunDialog({ fromStart: true }),
 };
 
 const buildPlaces = () => {

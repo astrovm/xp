@@ -503,11 +503,13 @@ test("with extensions hidden, rename boxes check the whole new name, like XP", a
       await settle();
       expect(fs.getNode(node.id).name).toBe(name);
     }
-    // Spaces and periods at the end of the typed name go away before the
-    // extension comes back. The extension stays, so nothing asks.
+    // XP strips the space but keeps the period before the hidden extension.
     await rename("renamed. ");
     expect(dialogs(s)).toEqual([]);
-    expect(fs.getNode(node.id).name).toBe("renamed.txt");
+    expect(fs.getNode(node.id).name).toBe("renamed..txt");
+    await rename("trailing.");
+    expect(dialogs(s)).toEqual([]);
+    expect(fs.getNode(node.id).name).toBe("trailing..txt");
     await rename("memo.doc");
     expect(dialogs(s)).toEqual([]);
     expect(fs.getNode(node.id).name).toBe("memo.doc.txt");

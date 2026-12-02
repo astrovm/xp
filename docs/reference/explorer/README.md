@@ -46,29 +46,27 @@ position and size. It builds on the shared window and dialog pass.
   ".txt" and ".jpg", in every view and its tooltips, on the desktop, in the
   Start menu's folder menus, in the Open and Save As lists, in the title and
   name box of Properties, in Notepad's and Paint's title bars, and in
-  Paint's "Save changes to" question. A rename box shows
-  the name without the hidden extension, and the new name keeps it. The
-  rename checks, such as a device name or a name in use, go on that whole
-  new name. **Tools** → **Folder Options** → **View** turns this off, and
-  **Reset** turns it on again.
+  Paint's "Save changes to" question. Native XP also shows the name without
+  the extension in the **File name** box when you select a file. **Save As**
+  uses the full path in a replace question. A rename box keeps the hidden
+  extension, and a period typed at the end of the name stays before that
+  extension. **Tools** → **Folder Options** → **View** turns extension hiding
+  off, and **Reset** turns it on again.
 - **Tools** → **Folder Options** opens a sheet of that window, modal to
   it: the window is disabled while the sheet is open, and other windows
   stay usable. Each window gets its own sheet. The sheet hides while its
   window is minimized and closes with it. The Control Panel icon opens one
   sheet with no owner window, and it has no taskbar button, like the
-  hidden stub window of `Options_RunDLL`. This follows ReactOS
-  (`CShellBrowser::DoFolderOptions` in `browseui/shellbrowser.cpp`, and
-  `Options_RunDLL` in `shell32/dialogs/folder_options.cpp`). It is not
-  checked on XP.
+  hidden stub window of `Options_RunDLL`. The separate Tools sheets and the
+  disabled owner were verified on XP Professional SP3, build 2600.
 - A disabled window gets no keys, presses, wheel, pointer moves or drops,
   and its title bar stays inactive. The keys go to its sheet, also when
   the window shows again, and a closing dialog never gives them to it
   (Wine `can_activate_window`). Opening its folder from elsewhere, such
-  as **Run**, only shows the window. **Show the Desktop** and
-  **Minimize All** leave it and its sheet, and the desktop gets the keys
-  (in ReactOS `explorer/traywnd.cpp`, `MinimizeAll(TRUE)` leaves the disabled
-  window and minimizes its sheet while Win+M leaves both; the simulation keeps
-  the sheet visible because it cannot show a minimized dialog).
+  as **Run**, only shows the window. On XP SP3, **Show the Desktop** hides
+  the owner and its sheet, while **Minimize All** (Win+M) leaves both
+  visible. The desktop gets the keys in either case. Dismissing **Run**
+  from **Start** also returns the keys to the desktop.
 - The arrow keys, Home and End move the selection in every view. Shift
   with a key or a click selects the range from the selection mark, the
   item last selected without Shift: by order in List and Details, and by
@@ -82,17 +80,19 @@ position and size. It builds on the shared window and dialog pass.
   and Ctrl+Space selects or clears it. In a list with no mark, such as a folder that just opened, the
   item that gets the focus becomes the mark (Wine `set_main_item`).
 - A right-click on the empty part of the list, or Shift+F10 with nothing
-  selected, opens the folder's menu: View, Refresh, Paste, Paste Shortcut,
-  New and Properties, with XP's separators.
+  selected, opens the folder's menu: **View**, **Arrange Icons By**,
+  **Refresh**, **Paste**, **Paste Shortcut**, **New** and **Properties**.
+  **Arrange Icons By** remembers the order for that folder independently of
+  its view.
 
 ## Astro XP adaptations
 
 - My Network Places and Favorites are omitted because the simulation has no
   network or favorites. Tools has only Folder Options, and Folder Options
   has only its View tab with "Hide extensions for known file types".
-- The folder's menu has no Arrange Icons By and no Customize This Folder,
-  because this Explorer cannot sort a folder or change its look. Paste
-  Shortcut is always gray because the simulation makes no shortcut files.
+- **Arrange Icons By** sorts by name, size, type or date modified. It has
+  no manual placement or grouping actions. **Customize This Folder** is
+  omitted, and **Paste Shortcut** stays gray.
 - The folder's menu has no Undo, because Explorer here cannot undo a
   move, a copy, a rename or a delete.
 - The **New** submenu of the folder and of the desktop has no Shortcut,

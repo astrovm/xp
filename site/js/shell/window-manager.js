@@ -1595,13 +1595,11 @@ const restoreWindow = (gameId, { animate = false } = {}) => {
   }
 };
 
-// Like ReactOS's MinimizeAll (CanBeMinimized in traywnd.cpp), a window that
-// its modal dialog disables stays. In ReactOS, Show Desktop (MinimizeAll(TRUE))
-// still minimizes the sheet, while only Win+M leaves both; here the sheet stays
-// visible too because the shell has no way to show a minimized dialog.
-const minimizeAllWindows = () => {
+// XP's Win+M leaves a disabled owner and its sheet visible. Show the
+// Desktop hides them too, then restores both when toggled again.
+const minimizeAllWindows = ({ showDesktop = false } = {}) => {
   openWindows.forEach((win) => {
-    if (win.disabledBy) return;
+    if (win.disabledBy && !showDesktop) return;
     win.minimized = true;
     win.el.style.display = "none";
   });
@@ -1639,7 +1637,7 @@ const toggleShowDesktop = () => {
       minimized: win.minimized,
     })),
   };
-  minimizeAllWindows();
+  minimizeAllWindows({ showDesktop: true });
 };
 
 const toggleMaximize = (gameId, { animate = false } = {}) => {

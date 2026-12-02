@@ -751,6 +751,7 @@
     owner = null,
     disablesOwner = false,
     standalone = false,
+    returnToDesktop = false,
   } = {}) => {
     const previouslyFocused = document.activeElement;
     // A dialog from a window, a dialog or the desktop gives the keys back
@@ -870,6 +871,12 @@
       return document.activeElement === element;
     };
     const giveKeysBack = (closedPlace) => {
+      // The shell owns Run from Start. Closing it activates the desktop
+      // (Program Manager on XP), even when there are open windows.
+      if (returnToDesktop) {
+        document.getElementById("desktop-icons").focus();
+        return;
+      }
       if (
         owned &&
         (giveKeysTo(previouslyFocused) ||
@@ -1394,14 +1401,14 @@
   // name keeps that extension, like XP. So "notes.txt" typed in the box of
   // "a.txt" names the file "notes.txt.txt". The checks go on the whole new
   // name: "con" typed for "a.txt" is "con.txt", a device name with an
-  // extension, which gets XP's message. An empty box keeps the old name.
+  // extension, which gets XP's message. XP keeps a period before the
+  // hidden extension. An empty box keeps the old name.
   const renameBoxText = (node) => displayName(node);
   const renamedName = (node, value) => {
     const typed = value.replace(/[.\s]+$/, "");
     if (!typed) return null;
-    return renameBoxName(
-      node.type === "file" ? typed + hiddenExtension(node.name) : typed,
-    );
+    const extension = node.type === "file" ? hiddenExtension(node.name) : "";
+    return renameBoxName(extension ? value.trimEnd() + extension : typed);
   };
 
   // Explorer, the Desktop and the file dialogs check a rename the same way.
@@ -2122,6 +2129,7 @@
         "Back",
         "assets/xp/icons/Back.png",
         () => {
+          clearSelectedFile();
           currentFolderId = history.pop();
           renderList();
         },
@@ -2344,6 +2352,18 @@
       nameInput.type = "text";
       nameInput.className = "xp-input";
       nameInput.value = initialName;
+      // XP shows the shell label, but Open and Save still act on the exact
+      // file the user picked. Several files can have the same label.
+      let selectedFile = null;
+      const pickFileName = (node) => {
+        const label = displayName(node);
+        selectedFile = { id: node.id, name: node.name, label };
+        nameInput.value = label;
+      };
+      const clearSelectedFile = () => {
+        selectedFile = null;
+      };
+      nameInput.addEventListener("input", clearSelectedFile);
       nameInput.id = "dlg-file-name";
       nameInput.setAttribute("role", "combobox");
       nameInput.setAttribute("aria-autocomplete", "list");
@@ -2378,6 +2398,7 @@
             row.addEventListener("pointerenter", () => highlightName(index));
             row.addEventListener("click", () => {
               dialog.closePopup();
+              clearSelectedFile();
               nameInput.value = name;
             });
             return row;
@@ -2391,6 +2412,7 @@
             () => nameIndex,
             highlightName,
             (row) => {
+              clearSelectedFile();
               nameInput.value = row.textContent;
             },
           ),
@@ -2429,6 +2451,7 @@
           typeSelect.appendChild(option);
         });
       typeSelect.addEventListener("change", () => {
+        clearSelectedFile();
         activeFilter = typeSelect.value ? typeSelect.value.split(",") : null;
         namePattern = null;
         renderList();
@@ -2498,6 +2521,7 @@
       const navigate = (folderId) => {
         if (!folderId || folderId === currentFolderId) return;
         history.push(currentFolderId);
+        clearSelectedFile();
         currentFolderId = folderId;
         renderList();
       };
@@ -2536,6 +2560,14 @@
       const accept = () => {
         // A message box must not open behind a drop-down list.
         dialog.closePopup?.();
+        if (selectedFile && nameInput.value === selectedFile.label) {
+          const node = fs().getNode(selectedFile.id);
+          if (
+            node?.parent === currentFolderId &&
+            node.name === selectedFile.name
+          )
+            return finish(currentFolderId, node.name);
+        }
         const typed = nameInput.value.trim();
         // An empty name is for onAccept to refuse or take.
         if (!typed) return finish(currentFolderId, "");
@@ -2675,8 +2707,6 @@
             item.dataset.nodeId = child.id;
             const label = document.createElement("span");
             label.className = "dlg-file-item-name";
-            // The list is a shell view, so it hides known extensions like
-            // Explorer. The File name box gets the whole name.
             label.textContent = displayName(child);
             item.append(
               view === "thumbnails"
@@ -2700,11 +2730,7 @@
                 el.classList.remove("selected");
               });
               item.classList.add("selected");
-              // The File name box gets the full name, also with the
-              // extensions hidden: Wine and ReactOS comdlg32 filedlg.c,
-              // FILEDLG95_FILENAME_FillFromSelection, ask for the name
-              // with SHGDN_INFOLDER | SHGDN_FORPARSING.
-              if (child.type === "file") nameInput.value = child.name;
+              if (child.type === "file") pickFileName(child);
             });
             // Like XP, F2 renames the item. A drive and a system folder
             // keep their names.
@@ -2725,7 +2751,7 @@
               if (child.type === "folder") {
                 navigate(child.id);
               } else {
-                nameInput.value = child.name;
+                pickFileName(child);
                 accept();
               }
             });
@@ -2843,10 +2869,10 @@
           existingId: existing ? existing.id : null,
         };
         if (!existing) return result;
-        // Like XP, the question has the dialog's own title.
+        // XP uses the full path here, independent of the display label.
         return message({
           title,
-          text: `${name} already exists.\nDo you want to replace it?`,
+          text: `${fs().getPath(existing.id)} already exists.\nDo you want to replace it?`,
           icon: "warning",
           buttons: BUTTON_SETS.yesNo,
           defaultButton: "no",
