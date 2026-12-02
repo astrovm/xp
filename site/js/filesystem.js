@@ -845,7 +845,12 @@
   const setContent = (
     id,
     content,
-    { name, expectedContent, contentEncoding = "text" } = {},
+    {
+      name,
+      expectedContent,
+      contentEncoding = "text",
+      keepOriginalTextIfUnchanged = false,
+    } = {},
   ) => {
     const node = requireNode(id);
     if (node.type !== "file") {
@@ -862,7 +867,11 @@
       node.ext = extractExtension(node.name);
     }
     const newContent = String(content ?? "");
-    if (node.content !== newContent || contentEncoding !== "text")
+    if (
+      !keepOriginalTextIfUnchanged ||
+      node.content !== newContent ||
+      contentEncoding !== "text"
+    )
       delete node.originalTextDataUrl;
     node.content = newContent;
     node.contentEncoding = contentEncoding;
