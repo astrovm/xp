@@ -716,41 +716,45 @@
       : null;
   };
 
-  const downloadBlob = (node) => {
-    if (node.contentEncoding === "text") return new Blob([node.content]);
-    const dataUrl = /^data:([^,]*);base64,([A-Za-z0-9+/]*={0,2})$/i.exec(
-      node.content,
-    );
-    if (!dataUrl) {
-      if (node.contentEncoding === "data-url")
-        throw new Error("The saved file data is not valid.");
-      return new Blob([node.content]);
-    }
-    const [, mediaType, payload] = dataUrl;
-    // Older uploads stored the original byte count. Older Paint saves
-    // stored the URL's length. Keep literal URLs in older text files as text.
-    const originalSize = Math.floor(
-      (payload.replace(/=+$/, "").length * 3) / 4,
-    );
-    const binary =
-      node.contentEncoding === "data-url" ||
-      node.size === originalSize ||
-      (/^image\//i.test(mediaType) && !isTextName(node.name));
-    return new Blob([
-      binary
-        ? Uint8Array.from(atob(payload), (character) => character.charCodeAt(0))
-        : node.content,
-    ]);
+  const decodeFileBytes = (payload) => {
+    const decoded = atob(payload);
+    const bytes = new Uint8Array(decoded.length);
+    for (let index = 0; index < decoded.length; index++)
+      bytes[index] = decoded.charCodeAt(index);
+    return bytes;
   };
 
-  const downloadFile = (id) => {
+  // chooseLegacyFormat asks for "image", "text", or "cancel" only when the
+  // file predates the stored encoding and has two possible representations.
+  const downloadFile = async (id, chooseLegacyFormat) => {
     const node = downloadableFile(id);
     if (!node) throw new Error("This file is no longer available to download.");
+    const { name, content, contentEncoding, size } = node;
     const asset = node.sample && fs.getPictureUrl(id);
-    const url = asset || URL.createObjectURL(downloadBlob(node));
+    const data =
+      contentEncoding === "text" ? null : fs.parseFileDataUrl(content);
+    if (contentEncoding === "data-url" && !data)
+      throw new Error("The saved file data is not valid.");
+    let binary = data && (contentEncoding === "data-url" || size === data.size);
+    // Older uploads kept the byte count, but Paint saves kept the data URL's
+    // length. An older Paint image and a text file containing a literal image
+    // URL can look identical in storage, even after a file is renamed.
+    if (data && !binary && /^image\/(bmp|jpeg|png)$/i.test(data.mediaType)) {
+      const choice = await chooseLegacyFormat(name);
+      if (choice === "cancel") return;
+      const current = downloadableFile(id);
+      if (!current || current.name !== name || current.content !== content)
+        throw new Error("The file changed. Try downloading it again.");
+      binary = choice === "image";
+    }
+    const url =
+      asset ||
+      URL.createObjectURL(
+        new Blob([binary ? decodeFileBytes(data.payload) : content]),
+      );
     const link = document.createElement("a");
     link.href = url;
-    link.download = node.name;
+    link.download = name;
     link.hidden = true;
     document.body.append(link);
     try {

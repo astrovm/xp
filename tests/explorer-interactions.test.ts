@@ -178,8 +178,8 @@ test("download exports legacy binary and text files, samples and new edits", asy
   const binary = "data:application/octet-stream;base64,AP+A";
   const shortText = "æ\r\n";
   const legacyUpload = legacyFile("original.bin", binary, 3);
-  const legacyPaint = legacyFile("original.bmp", image, image.length);
-  const legacyImageLiteral = legacyFile("literal.txt", image, image.length);
+  const legacyPaint = legacyFile("renamed-paint.txt", image, image.length);
+  const legacyImageLiteral = legacyFile("literal.html", image, image.length);
   const legacyBinaryLiteral = legacyFile("literal.bin", binary, binary.length);
   const legacyText = legacyFile("unicode.txt", shortText, shortText.length);
   const savedText = await operations.writeFile(h.folder.id, "url.bmp", image);
@@ -191,18 +191,36 @@ test("download exports legacy binary and text files, samples and new edits", asy
       contentEncoding: "data-url",
     },
   );
+  expect(savedBinary.size).toBe(2);
+  const unicode = await operations.writeFile(
+    h.folder.id,
+    "unicode-new.txt",
+    shortText,
+  );
+  expect(unicode.size).toBe(4);
   const withContents = [
     [legacyUpload, [0, 255, 128]],
-    [legacyPaint, [66, 77]],
-    [legacyImageLiteral, image],
+    [legacyPaint, [66, 77], "image"],
+    [legacyImageLiteral, image, "text"],
     [legacyBinaryLiteral, binary],
     [legacyText, shortText],
     [savedText, image],
     [savedBinary, [66, 77]],
   ];
-  for (const [node, expected] of withContents) {
+  const answerFormat = (choice) =>
+    h.s.document.querySelector(`.xp-dialog [data-action="${choice}"]`).click();
+  for (const [node, expected, choice] of withContents) {
     expect(operations.canDownload(node.id)).toBeTrue();
-    operations.downloadFile(node.id);
+    if (choice) {
+      await h.command(node.id, "download");
+      expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
+        `"${node.name}" is an older file. Download it as an image or as text?`,
+      );
+      answerFormat(choice);
+      await flushShell();
+    } else {
+      await operations.downloadFile(node.id);
+    }
     expect(exports.at(-1).download).toBe(node.name);
     expect(exports.at(-1).isConnected).toBeFalse();
     const blob = blobs.at(-1);
@@ -210,11 +228,26 @@ test("download exports legacy binary and text files, samples and new edits", asy
     else
       expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual(expected);
   }
+  await h.command(legacyPaint.id, "download");
+  answerFormat("cancel");
+  await flushShell();
+  expect(exports).toHaveLength(withContents.length);
+
+  await h.command(legacyPaint.id, "download");
+  await h.fs.rename(legacyPaint.id, "renamed-during-download.txt");
+  answerFormat("image");
+  await flushShell();
+  expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
+    "The file changed. Try downloading it again.",
+  );
+  answerFormat("ok");
+  expect(exports).toHaveLength(withContents.length);
+
   await operations.writeFile(h.folder.id, savedBinary.name, binary);
-  operations.downloadFile(savedBinary.id);
+  await operations.downloadFile(savedBinary.id);
   expect(await blobs.at(-1).text()).toBe(binary);
   const sample = h.fs.getNode("sample-blue-hills");
-  operations.downloadFile(sample.id);
+  await operations.downloadFile(sample.id);
   expect(exports.at(-1).download).toBe(sample.name);
   expect(exports.at(-1).getAttribute("href")).toBe(
     h.fs.getPictureUrl(sample.id),
@@ -227,13 +260,14 @@ test("download exports legacy binary and text files, samples and new edits", asy
   const invalid = await operations.writeFile(h.folder.id, "Bad.png", "broken", {
     contentEncoding: "data-url",
   });
-  expect(() => operations.downloadFile(invalid.id)).toThrow(
+  await expect(operations.downloadFile(invalid.id)).rejects.toThrow(
     "The saved file data is not valid.",
   );
+  expect(h.fs.parseFileDataUrl("data:image/png;base64,A")).toBeNull();
   await h.fs.remove(legacyUpload.id);
   for (const id of [h.child.id, shortcut.id, legacyUpload.id, "missing"]) {
     expect(operations.canDownload(id)).toBeFalse();
-    expect(() => operations.downloadFile(id)).toThrow(
+    await expect(operations.downloadFile(id)).rejects.toThrow(
       "This file is no longer available to download.",
     );
   }

@@ -1187,7 +1187,10 @@ const setupDesktopContextMenu = () => {
       } else if (action === "open") {
         openDesktopItem(itemId);
       } else if (action === "download") {
-        fileOps.downloadFile(itemId);
+        // Close the menu before a legacy file can ask for its format.
+        closeDesktopContextMenu();
+        await downloadToComputer(itemId);
+        return;
       } else if (action === "explore-my-computer") {
         openDesktopItem("__my-computer");
       } else if (action === "search-my-computer") {
