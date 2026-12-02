@@ -2001,6 +2001,27 @@ html[data-xp-menu-shadows="false"]:not([data-xp-appearance="classic"])
   object-fit: contain;
 }
 
+/* XP uses the embedded icon at the size for the current view. */
+.explorer-items:is(
+    [data-view="tiles"],
+    [data-view="thumbnails"],
+    [data-view="filmstrip"]
+  )
+  img.explorer-embedded-icon {
+  width: 48px;
+  height: 48px;
+}
+
+.explorer-items[data-view="icons"] img.explorer-embedded-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.explorer-items[data-view="list"] img.explorer-embedded-icon {
+  width: 16px;
+  height: 16px;
+}
+
 .drive-icon {
   border-radius: 3px;
   background: linear-gradient(#d6d6d6 0 58%, #777 59% 64%, #eee 65% 100%);

@@ -2196,7 +2196,9 @@ const createExplorerIcon = (node) => {
   if (source) {
     const image = icon.firstElementChild;
     const fallback = image.src;
+    image.classList.add("explorer-embedded-icon");
     XPDialogs.loadPicturePreview(image, source, () => {
+      image.classList.remove("explorer-embedded-icon");
       image.src = fallback;
     });
   }
