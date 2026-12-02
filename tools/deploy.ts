@@ -44,6 +44,7 @@ export const RUFFLE_PACKAGE = "@ruffle-rs/ruffle";
 export const FFLATE_JS_PATH = "vendor/fflate/index.js";
 export const JS_DOS_ROOT_PATH = "vendor/js-dos";
 export const WEBTORRENT_JS_PATH = "vendor/webtorrent/webtorrent.min.js";
+const TIFF_PREVIEW_PATH = "apps/core/tiff-preview.js";
 export const DEFAULT_UPDATE_STABILITY_DELAY_MS = 6 * 60 * 60 * 1000;
 export const SITE_ORIGIN = "https://xp.4st.li";
 /** Entry points fetched by a fixed URL; every other file is named by content. */
@@ -235,6 +236,28 @@ export async function installFflate(
   const target = join(outputDir, ...FFLATE_JS_PATH.split("/"));
   await mkdir(dirname(target), { recursive: true });
   await cp(sourceJavaScript, target, { preserveTimestamps: true });
+}
+
+async function bundleTiffPreview(sourceDir: string, outputDir: string) {
+  const entry = join(sourceDir, TIFF_PREVIEW_PATH);
+  if (!(await isFile(entry))) return;
+
+  // Bundle only the lazy decoder. The content-addressing step still rewrites
+  // the callers' import paths and includes this file in the offline cache.
+  const result = await Bun.build({
+    entrypoints: [entry],
+    target: "browser",
+    format: "esm",
+    minify: true,
+  });
+  if (!result.success || result.outputs.length !== 1) {
+    throw new Error(`Could not bundle TIFF preview: ${result.logs.join("\n")}`);
+  }
+  const license = await readFile(join(FFLATE_SOURCE, "LICENSE"), "utf8");
+  await Bun.write(
+    join(outputDir, TIFF_PREVIEW_PATH),
+    new Blob([`/*\n${license.trim()}\n*/\n`, result.outputs[0]]),
+  );
 }
 
 export async function installJsDos(
@@ -1132,6 +1155,7 @@ export async function build({
       preserveTimestamps: true,
     });
     const paths = new BuildPaths(stagingDir);
+    await bundleTiffPreview(resolvedSource, stagingDir);
     await installFflate(stagingDir);
     await installJsDos(stagingDir);
     await installWebtorrent(stagingDir);
