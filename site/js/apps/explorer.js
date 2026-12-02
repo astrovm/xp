@@ -1210,7 +1210,7 @@ const renderExplorerFilmstrip = (win) => {
   };
   if (!node || node.type === "folder") preview.replaceChildren();
   else if (!url) showNoPreview();
-  else if (shown?.getAttribute("src") !== url) {
+  else if (XPDialogs.picturePreviewInput(shown) !== url) {
     const image = document.createElement("img");
     image.alt = XPDialogs.displayName(node);
     // A late error of a picture that is no longer shown changes nothing.

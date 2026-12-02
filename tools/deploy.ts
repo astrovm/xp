@@ -249,8 +249,9 @@ async function bundleTiffPreview(sourceDir: string, outputDir: string) {
     target: "browser",
     format: "esm",
     minify: true,
+    throw: false,
   });
-  if (!result.success || result.outputs.length !== 1) {
+  if (!result.success) {
     throw new Error(`Could not bundle TIFF preview: ${result.logs.join("\n")}`);
   }
   const license = await readFile(join(FFLATE_SOURCE, "LICENSE"), "utf8");

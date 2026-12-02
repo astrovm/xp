@@ -90,7 +90,7 @@ const applicationContext = (win) => ({
   openFile: (options) => XPDialogs.openFile(options),
   saveFile: (options) => XPDialogs.saveFile(options),
   myPictures: fs.MY_PICTURES,
-  pictureUrl: (file) => fs.getPictureUrl(file.id),
+  pictureUrl: (file) => XPDialogs.picturePreviewSource(fs.getNode(file.id)),
   // A deleted picture's folder is in the Recycle Bin: Paint then uses My
   // Pictures.
   folderOf: (id) => {

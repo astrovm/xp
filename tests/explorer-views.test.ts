@@ -240,9 +240,13 @@ test("a new view shows in every Explorer window on that folder", async () => {
 test("Thumbnails view shows pictures, and folders show up to 4 of their pictures", async () => {
   const h = await openShell();
   const { fs } = h;
-  const art = fs.createFile(fs.MY_PICTURES, "art.png", { content: ART });
+  const art = fs.createFile(fs.MY_PICTURES, "art.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
   const broken = fs.createFile(fs.MY_PICTURES, "broken.png", {
     content: "data:image/png;base64,AAAA",
+    contentEncoding: "data-url",
   });
   const notes = fs.createFile(fs.MY_PICTURES, "notes.txt", {
     content: "hello",
@@ -254,7 +258,10 @@ test("Thumbnails view shows pictures, and folders show up to 4 of their pictures
   const mixed = fs.createFolder(fs.MY_PICTURES, "Mixed");
   // Pictures sort by name, and only the first 4 show.
   for (const name of ["e.png", "c.png", "a.png", "d.png", "b.png"])
-    fs.createFile(mixed.id, name, { content: `${ART}#${name}` });
+    fs.createFile(mixed.id, name, {
+      content: `${ART}#${name}`,
+      contentEncoding: "data-url",
+    });
   fs.createFile(mixed.id, "0.txt", { content: "text" });
 
   await h.open(fs.MY_PICTURES);
@@ -297,7 +304,10 @@ test("Thumbnails view shows pictures, and folders show up to 4 of their pictures
 
   // A folder whose previews all fail shows its folder icon.
   const lone = fs.createFolder(fs.MY_PICTURES, "Lone");
-  fs.createFile(lone.id, "only.png", { content: ART });
+  fs.createFile(lone.id, "only.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
   h.item(win, lone.id)
     .querySelector(".folder-thumbnail-pictures img")
     .dispatchEvent(new h.s.window.Event("error"));
@@ -359,14 +369,25 @@ test("Details view lists the name, type and size of each item in its own column"
 test("drives, My Computer and the Recycle Bin keep their icons in Thumbnails", async () => {
   const h = await openShell();
   const { fs } = h;
-  fs.createFile(fs.DRIVE_C, "root.png", { content: ART });
-  fs.remove(fs.createFile(fs.MY_DOCUMENTS, "gone.png", { content: ART }).id);
+  fs.createFile(fs.DRIVE_C, "root.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
+  fs.remove(
+    fs.createFile(fs.MY_DOCUMENTS, "gone.png", {
+      content: ART,
+      contentEncoding: "data-url",
+    }).id,
+  );
   await h.open(fs.MY_COMPUTER);
   const win = h.explorer();
   await h.viewMenu(win, "thumbnails");
   expect(win.querySelector(".folder-thumbnail")).toBeNull();
   // My Documents keeps My Computer's plain folder icon when its preview fails.
-  fs.createFile(fs.MY_DOCUMENTS, "photo.png", { content: ART });
+  fs.createFile(fs.MY_DOCUMENTS, "photo.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
   await flushShell();
   h.item(win, fs.MY_DOCUMENTS)
     .querySelector(".folder-thumbnail-pictures img")
@@ -466,7 +487,10 @@ async function openFilmstrip(h, files) {
   const { fs } = h;
   const folder = fs.createFolder(fs.MY_PICTURES, "Strip");
   const nodes = files.map(([name, content]) =>
-    fs.createFile(folder.id, name, { content }),
+    fs.createFile(folder.id, name, {
+      content,
+      contentEncoding: content?.startsWith("data:image/") ? "data-url" : "text",
+    }),
   );
   await h.open(folder.id);
   const win = h.explorer();
@@ -652,7 +676,10 @@ test("Filmstrip shows the first picture, and Previous and Next wrap like XP", as
     );
   expect(f.selected()).toEqual([b.id]);
   // A new render, such as a new file, keeps the selection and the preview.
-  h.fs.createFile(f.folder.id, "d.png", { content: art("d") });
+  h.fs.createFile(f.folder.id, "d.png", {
+    content: art("d"),
+    contentEncoding: "data-url",
+  });
   await flushShell();
   expect(f.selected()).toEqual([b.id]);
   expect(f.preview()).toBe(art("b"));
@@ -897,6 +924,7 @@ test("an empty Filmstrip and a broken picture leave the preview empty", async ()
 
   const broken = h.fs.createFile(f.folder.id, "broken.png", {
     content: "data:image/png;base64,AAAA",
+    contentEncoding: "data-url",
   });
   await flushShell();
   expect(f.button("next").disabled).toBeFalse();
@@ -909,7 +937,10 @@ test("an empty Filmstrip and a broken picture leave the preview empty", async ()
   );
   expect(h.item(f.win, broken.id)).not.toBeNull();
   // A late error of a picture that is no longer shown changes nothing.
-  const good = h.fs.createFile(f.folder.id, "good.png", { content: ART });
+  const good = h.fs.createFile(f.folder.id, "good.png", {
+    content: ART,
+    contentEncoding: "data-url",
+  });
   await flushShell();
   h.item(f.win, broken.id).click();
   h.item(f.win, good.id).click();
@@ -1519,8 +1550,14 @@ test("a folder.jpg uses the whole thumbnail cover and falls back if it cannot lo
   const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Album");
   const other = ART + "A";
   const cover = ART + "B";
-  h.fs.createFile(folder.id, "a.png", { content: other });
-  h.fs.createFile(folder.id, "Folder.JPG", { content: cover });
+  h.fs.createFile(folder.id, "a.png", {
+    content: other,
+    contentEncoding: "data-url",
+  });
+  h.fs.createFile(folder.id, "Folder.JPG", {
+    content: cover,
+    contentEncoding: "data-url",
+  });
   await h.open(h.fs.MY_PICTURES);
   const item = h.item(h.explorer(), folder.id);
   const thumbnail = item.querySelector(".folder-thumbnail");
@@ -1535,12 +1572,68 @@ test("a folder.jpg uses the whole thumbnail cover and falls back if it cannot lo
   ]);
 });
 
+test("Explorer renders TIFF pixels and keeps previous image format support", async () => {
+  const h = await openShell();
+  const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Album");
+  // A 2 by 3 RGB TIFF with one uncompressed strip.
+  const payload =
+    "SUkqAAgAAAAKAAABBAABAAAAAgAAAAEBBAABAAAAAwAAAAIBAwADAAAAhgAAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAAjAAAABUBAwABAAAAAwAAABYBBAABAAAAAwAAABcBBAABAAAAEgAAABwBAwABAAAAAQAAAAAAAAAIAAgACADIHijIHijIHijIHijIHijIHig=";
+  const photo = h.fs.createFile(folder.id, "scan.tif", {
+    content: "data:application/octet-stream;base64," + payload,
+    contentEncoding: "data-url",
+  });
+  const damaged = h.fs.createFile(folder.id, "bad.tiff", {
+    content: "data:image/x-tiff;base64,AAAA",
+    contentEncoding: "data-url",
+  });
+  const webpUrl = "data:image/webp;base64,UklGRg==";
+  const webp = h.fs.createFile(folder.id, "image.webp", {
+    content: webpUrl,
+    contentEncoding: "data-url",
+  });
+  await h.open(folder.id);
+  const win = h.explorer();
+  const image = (file) =>
+    h.item(win, file.id).querySelector(".thumbnail-picture");
+  const png = image(photo).src;
+  expect(png).toStartWith("data:image/png;base64,");
+  const pngBytes = Buffer.from(png.split(",")[1], "base64");
+  expect([pngBytes.readInt32BE(16), pngBytes.readInt32BE(20)]).toEqual([2, 3]);
+  expect(image(damaged)).toBeNull();
+  expect(image(webp).src).toBe(webpUrl);
+
+  const selection = new h.s.window.MouseEvent("contextmenu", { bubbles: true });
+  h.item(win, photo.id).dispatchEvent(selection);
+  const menu = win.querySelector(".explorer-context-menu");
+  expect(menu.querySelector(".context-default").textContent).toBe("Preview");
+  expect(menu.querySelector('[data-command="edit"]')).toBeNull();
+  menu.querySelector('[data-command="preview"]').click();
+  await flushShell();
+  const viewer = h.s.document.querySelector(".picture-viewer-viewport img");
+  expect(viewer.src).toBe(png);
+
+  await h.viewMenu(win, "filmstrip");
+  const click = (file) =>
+    h
+      .item(win, file.id)
+      .dispatchEvent(new h.s.window.MouseEvent("click", { bubbles: true }));
+  const preview = () => win.querySelector(".explorer-filmstrip-preview img");
+  click(photo);
+  await flushShell();
+  expect(preview().src).toBe(png);
+  const before = preview();
+  click(photo);
+  expect(preview()).toBe(before);
+  click(webp);
+  expect(preview().src).toBe(webpUrl);
+});
+
 test("Explorer previews a picture in the native viewer without editing it", async () => {
   const h = await openShell();
   const folder = h.fs.createFolder(h.fs.MY_DOCUMENTS, "Album");
-  const first = h.fs.createFile(folder.id, "first.png", { content: ART });
-  const second = h.fs.createFile(folder.id, "second.png", {
-    content: ART + "A",
+  const first = h.fs.createFile(folder.id, "first.png", {
+    content: ART,
+    contentEncoding: "data-url",
   });
   await h.open(folder.id);
   h.item(h.explorer(), first.id).dispatchEvent(
@@ -1553,7 +1646,19 @@ test("Explorer previews a picture in the native viewer without editing it", asyn
   const title = () => viewer.querySelector(".title-text").textContent;
   const viewport = viewer.querySelector(".picture-viewer-viewport");
   expect(title()).toBe("first - Windows Picture and Fax Viewer");
-  expect(viewport.querySelector("img").src).toBe(ART);
+  const initial = viewport.querySelector("img");
+  expect(initial.src).toBe(ART);
+  const next = viewer.querySelector('[aria-label="Next Picture"]');
+  const previous = viewer.querySelector('[aria-label="Previous Picture"]');
+  expect(next.disabled).toBeTrue();
+  expect(previous.disabled).toBeTrue();
+  const second = h.fs.createFile(folder.id, "second.png", {
+    content: ART + "A",
+    contentEncoding: "data-url",
+  });
+  await flushShell();
+  expect(next.disabled).toBeFalse();
+  expect(previous.disabled).toBeFalse();
   viewer.querySelector('[aria-label="Actual Size"]').click();
   expect(viewport.classList.contains("picture-viewer-actual-size")).toBeTrue();
   viewer.querySelector('[aria-label="Best Fit"]').click();
@@ -1565,7 +1670,18 @@ test("Explorer previews a picture in the native viewer without editing it", asyn
     }),
   );
   expect(title()).toBe("second - Windows Picture and Fax Viewer");
-  viewer.querySelector('[aria-label="Next Picture"]').click();
+  initial.dispatchEvent(new h.s.window.Event("error"));
+  expect(viewport.querySelector("img").src).toBe(ART + "A");
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      bubbles: true,
+    }),
+  );
+  expect(title()).toBe("first - Windows Picture and Fax Viewer");
+  previous.click();
+  expect(title()).toBe("second - Windows Picture and Fax Viewer");
+  next.click();
   expect(title()).toBe("first - Windows Picture and Fax Viewer");
   viewer.querySelector('[aria-label="Previous Picture"]').click();
   expect(title()).toBe("second - Windows Picture and Fax Viewer");
@@ -1577,6 +1693,19 @@ test("Explorer previews a picture in the native viewer without editing it", asyn
   expect(viewport.textContent).toBe("No preview available.");
   await h.fs.remove(first.id);
   await h.fs.remove(second.id);
-  viewer.querySelector('[aria-label="Next Picture"]').click();
+  expect(next.disabled).toBeTrue();
+  const notAPicture = h.fs.createFile(folder.id, "replaced.txt", {
+    content: "text",
+  });
+  const mounted =
+    h.s.window.__openWindowsForTest.get("__picture-viewer").mountedApplication;
+  mounted.openFile(notAPicture);
+  expect(viewport.textContent).toBe("No preview available.");
+  viewport.dispatchEvent(
+    new h.s.window.KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+    }),
+  );
   expect(viewport.textContent).toBe("No preview available.");
 });

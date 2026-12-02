@@ -63,4 +63,8 @@ export const applicationRegistry = createApplicationRegistry([
   pinballApplication,
 ]);
 
+window.XPDialogs.setTiffPreviewDecoder(async (source) => {
+  const { decodeTiffPreview } = await import("./core/tiff-preview.js");
+  return decodeTiffPreview(source);
+});
 window.AstroShellApplications.install(applicationRegistry);

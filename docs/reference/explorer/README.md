@@ -120,6 +120,8 @@ position and size. It builds on the shared window and dialog pass.
 ## Remaining differences
 
 - Text rasterization differs from XP by about 1px.
+- TIFF previews show the first page of supported 8-bit RGB and grayscale
+  files. Other TIFF layouts fall back to the file icon.
 - The XP VM produced a thumbnail for a legacy AVI that current browsers
   cannot decode. Astro XP shows the file icon for unsupported formats.
   Printing, slide shows and other Windows integrations are not part of the

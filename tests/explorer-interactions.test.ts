@@ -795,6 +795,7 @@ test("Explorer groups text and picture commands like XP and keeps the real defau
 
   const pic = fs.createFile(folder.id, "photo.png", {
     content: "data:image/png;base64,AAAA",
+    contentEncoding: "data-url",
   });
   await flushShell();
   const picture = h.context(pic.id);

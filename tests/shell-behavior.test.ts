@@ -1345,7 +1345,10 @@ describe("Windows XP shell", () => {
     const picture = shell.window.VirtualFS.createFile(
       shell.window.VirtualFS.MY_PICTURES,
       "sample.png",
-      { content: "data:image/png;base64,iVBORw0KGgo=" },
+      {
+        content: "data:application/octet-stream;base64,iVBORw0KGgo=",
+        contentEncoding: "data-url",
+      },
     );
 
     expect(shell.window.VirtualFS.open(picture.id)).toBeTrue();

@@ -24,6 +24,7 @@ function tiff({
   orientation = 1,
   predictor = 1,
   extraSample,
+  sampleFormat,
   strips = [Uint8Array.of(255, 0, 5, 0, 240, 7)],
 }: {
   width?: number;
@@ -36,6 +37,7 @@ function tiff({
   orientation?: number;
   predictor?: number;
   extraSample?: number;
+  sampleFormat?: number;
   strips?: Uint8Array[];
 } = {}) {
   const offsets: number[] = [];
@@ -50,12 +52,16 @@ function tiff({
     [277, 3, [samples]],
     [278, 4, [rowsPerStrip]],
     [279, 4, strips.map((strip) => strip.length)],
+    [296, 3, [2]], // Resolution unit, not part of the raster.
     [317, 3, [predictor]],
   ] as const;
-  const entries =
-    extraSample === undefined
-      ? fields
-      : [...fields, [338, 3, [extraSample]] as const];
+  const entries = [
+    ...fields,
+    ...(extraSample === undefined ? [] : [[338, 3, [extraSample]] as const]),
+    ...(sampleFormat === undefined
+      ? []
+      : [[339, 3, Array<number>(samples).fill(sampleFormat)] as const]),
+  ];
   const ifdEnd = 8 + 2 + entries.length * 12 + 4;
   let stripOffset =
     ifdEnd +
@@ -213,6 +219,87 @@ describe("TIFF preview raster", () => {
     ]);
   });
 
+  test("changes LZW code width early and resets it after a clear", async () => {
+    const pixels = Uint8Array.from({ length: 258 }, (_, index) => index & 255);
+    const codes = [
+      [256, 9],
+      ...Array.from(pixels.subarray(0, 254), (pixel) => [pixel, 9]),
+      [pixels[254], 10],
+      [pixels[255], 10],
+      [256, 10],
+      [pixels[256], 9],
+      [pixels[257], 9],
+      [257, 9],
+    ];
+    const bits = codes
+      .map(([value, width]) => value.toString(2).padStart(width, "0"))
+      .join("");
+    const strip = Uint8Array.from(bits.match(/.{1,8}/g) ?? [], (byte) =>
+      Number.parseInt(byte.padEnd(8, "0"), 2),
+    );
+    expect(
+      (
+        await decoded(
+          tiff({
+            width: 258,
+            samples: 1,
+            photometric: 1,
+            compression: 5,
+            strips: [strip],
+          }),
+        )
+      ).pixels,
+    ).toEqual(
+      Array.from(pixels).flatMap((pixel) => [pixel, pixel, pixel, 255]),
+    );
+  });
+
+  test("decodes a Deflate strip larger than one input chunk", async () => {
+    const gray = Uint8Array.from({ length: 5000 }, (_, index) => index & 255);
+    const strip = deflateSync(gray, { level: 0 });
+    expect(strip.length).toBeGreaterThan(4096);
+    expect(
+      (
+        await decoded(
+          tiff({
+            width: 5000,
+            photometric: 1,
+            samples: 1,
+            sampleFormat: 1,
+            compression: 32946,
+            strips: [strip],
+          }),
+        )
+      ).pixels,
+    ).toEqual(Array.from(gray).flatMap((pixel) => [pixel, pixel, pixel, 255]));
+  });
+
+  test.each([
+    [2, 3, 2, [2, 1, 0, 5, 4, 3]],
+    [7, 2, 3, [5, 2, 4, 1, 3, 0]],
+  ])(
+    "draws mirrored orientation %i",
+    async (orientation, width, height, gray) => {
+      expect(
+        await decoded(
+          tiff({
+            width: 3,
+            height: 2,
+            rowsPerStrip: 1,
+            photometric: 1,
+            samples: 1,
+            orientation,
+            strips: [Uint8Array.of(0, 1, 2), Uint8Array.of(3, 4, 5)],
+          }),
+        ),
+      ).toEqual({
+        width,
+        height,
+        pixels: gray.flatMap((pixel) => [pixel, pixel, pixel, 255]),
+      });
+    },
+  );
+
   test("round-trips RGB across generated dimensions and strip boundaries", async () => {
     let state = 0xc048fbc;
     const next = () => {
@@ -264,6 +351,7 @@ describe("TIFF preview raster", () => {
       tiff({ width: 8192, height: 8192 }),
       tiff({ photometric: 5 }),
       tiff({ compression: 7 }),
+      tiff({ sampleFormat: 2 }),
       tiff({ compression: 5, strips: [Uint8Array.of(128, 5, 224, 80, 56)] }),
       tiff({ compression: 32773, strips: [Uint8Array.of(250, 23)] }),
       tiff({ compression: 8, strips: [deflateSync(new Uint8Array(100_000))] }),

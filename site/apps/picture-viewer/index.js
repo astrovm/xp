@@ -33,6 +33,9 @@ export const pictureViewerApplication = defineApplication({
         .filter((file) => dialogs.picturePreviewSource(file))
         .sort((a, b) => a.name.localeCompare(b.name));
 
+    const updateNavigation = () => {
+      previous.disabled = next.disabled = pictures().length < 2;
+    };
     const noPreview = () => {
       viewport.textContent = "No preview available.";
     };
@@ -51,7 +54,7 @@ export const pictureViewerApplication = defineApplication({
           if (image.parentElement === viewport) noPreview();
         });
       }
-      previous.disabled = next.disabled = pictures().length < 2;
+      updateNavigation();
     };
     const step = (direction) => {
       const files = pictures();
@@ -99,6 +102,10 @@ export const pictureViewerApplication = defineApplication({
     });
     root.append(viewport, toolbar);
     show(instance.file);
-    return { element: root, openFile: show };
+    return {
+      element: root,
+      openFile: show,
+      unmount: fs.subscribe(updateNavigation),
+    };
   },
 });

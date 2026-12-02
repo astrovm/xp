@@ -1571,27 +1571,41 @@
     ".tiff": "image/tiff",
   });
   const dataImageSource = (node, mediaType) => {
-    const picture = fs().getPictureUrl(node.id);
-    if (picture) return picture;
     if (node.contentEncoding === "text") return null;
+    const picture = fs().getPictureUrl(node.id);
+    if (picture || !mediaType) return picture;
     const data = fs().parseFileDataUrl(node.content);
     return data?.mediaType === "application/octet-stream"
       ? `data:${mediaType};base64,${data.payload}`
       : null;
   };
-  const picturePreviewSource = (node) => {
-    const mediaType = PREVIEW_PICTURE_TYPES[node.ext];
-    return mediaType ? dataImageSource(node, mediaType) : null;
-  };
+  const picturePreviewSource = (node) =>
+    node?.type === "file" && ![".ico", ".cur"].includes(node.ext)
+      ? dataImageSource(node, PREVIEW_PICTURE_TYPES[node.ext])
+      : null;
   const embeddedFileIconSource = (node) =>
-    [".ico", ".cur"].includes(node.ext) && node.contentEncoding !== "text"
+    [".ico", ".cur"].includes(node.ext)
       ? dataImageSource(node, "image/x-icon")
       : null;
 
+  let decodeTiffPreview;
+  const setTiffPreviewDecoder = (decode) => {
+    decodeTiffPreview = decode;
+  };
+  const previewSources = new WeakMap();
+  const picturePreviewInput = (image) => previewSources.get(image);
   const loadPicturePreview = (image, source, onError) => {
+    previewSources.set(image, source);
     image.decoding = "async";
     if (onError) image.addEventListener("error", onError, { once: true });
-    image.src = source;
+    if (/^data:image\/(?:x-)?tiff?(?:;|,)/i.test(source)) {
+      void decodeTiffPreview(source).then(
+        (png) => {
+          image.src = png;
+        },
+        () => image.dispatchEvent(new Event("error")),
+      );
+    } else image.src = source;
   };
 
   const measurePicture = (node, measured) => {
@@ -3055,6 +3069,8 @@
     picturePreviewSource,
     embeddedFileIconSource,
     loadPicturePreview,
+    picturePreviewInput,
+    setTiffPreviewDecoder,
     measurePicture,
     browseFiles,
     openFile,

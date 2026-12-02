@@ -862,6 +862,48 @@ describe("atomic build", () => {
     );
   });
 
+  test("hashes and precaches a bundled TIFF decoder, and rejects a broken module", async () => {
+    const project = await makeTemporaryDirectory();
+    const sourceDir = join(project, "site");
+    const outputDir = join(project, "dist");
+    await makeSource(sourceDir);
+    const decoder = "apps/core/tiff-preview.js";
+    await writeFiles(sourceDir, {
+      "apps/index.js":
+        'export const preview = () => import("./core/tiff-preview.js");',
+      [decoder]: 'export { decode } from "./test-codec.js";',
+      "apps/core/test-codec.js":
+        'export const decode = () => "Bundled TIFF preview";',
+    });
+    const options = {
+      sourceDir,
+      outputDir,
+      version: "26.07.28-abcdef0",
+      installRuffle: async (jsDir: string) => writeFiles(jsDir, ruffleRuntime),
+    };
+    await build(options);
+    const files = await fileSnapshot(outputDir);
+    const entry = [...files.keys()].find((path) =>
+      /^apps\/index\.[\w]+\.js$/.test(path),
+    )!;
+    const builtDecoder = [...files.keys()].find((path) =>
+      /^apps\/core\/tiff-preview\.[\w]+\.js$/.test(path),
+    )!;
+    expect(files.get(entry)?.toString()).toContain(basename(builtDecoder));
+    expect(files.get(builtDecoder)?.toString()).toContain(
+      "Bundled TIFF preview",
+    );
+    expect(files.get("sw.26.07.28-abcdef0.js")?.toString()).toContain(
+      builtDecoder,
+    );
+
+    await writeFile(join(sourceDir, decoder), 'import "./no-such-codec.js";');
+    await expect(build(options)).rejects.toThrow(
+      "Could not bundle TIFF preview",
+    );
+    expect(await Bun.file(join(outputDir, builtDecoder)).exists()).toBeTrue();
+  });
+
   test("preserves previous output after a failed build", async () => {
     const project = await makeTemporaryDirectory();
     const source = join(project, "site");
