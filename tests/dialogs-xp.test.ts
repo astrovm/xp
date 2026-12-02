@@ -1529,14 +1529,14 @@ test("with extensions hidden, the Open and Save As lists rename like Explorer, l
   item(text).click();
   expect(name.value).toBe("a");
   // An empty box keeps the old name, with no message.
-  for (const value of ["", " . "]) {
+  for (const value of ["", " . ", "con"]) {
     await rename(value);
     expect(current(s) === dialog).toBeTrue();
     expect(fs.getNode(text.id).name).toBe("a.txt");
   }
-  // "con" is "con.txt", and "used" is "used.txt": XP's text for a name in
+  // A dotted device name and "used" both get XP's text for a name in
   // use, and the box opens again without the extension.
-  for (const value of ["con", "used"]) {
+  for (const value of ["con.txt", "used"]) {
     await rename(value);
     expect(current(s).querySelector(".dlg-text").textContent).toBe(
       "Cannot rename a: A file with the name you specified already exists. Specify a different file name.",

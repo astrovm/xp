@@ -1815,14 +1815,16 @@ const renderExplorerBackgroundMenu = (menu, folderId) => {
   );
   addContextMenuItem(menu, "Refresh", "refresh");
   addContextSeparator(menu);
-  if (writable) {
+  if (folderId !== fs.RECYCLE_BIN) {
     addContextMenuItem(menu, "Paste", "paste", {
-      disabled: !fileOps.canPaste(folderId),
+      disabled: !writable || !fileOps.canPaste(folderId),
     });
     addContextMenuItem(menu, "Paste Shortcut", "paste-shortcut", {
       disabled: true,
     });
     addContextSeparator(menu);
+  }
+  if (writable) {
     addNewItemSubmenu(menu);
     addContextSeparator(menu);
   }

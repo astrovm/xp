@@ -766,8 +766,7 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
     h.context(file.id).querySelector('[data-command="open"]'),
   ).not.toBeNull();
   h.key(s.document.activeElement, "Escape");
-  // My Computer and the Recycle Bin take no new items, so their menu has
-  // no Paste and no New.
+  // My Computer shows gray Paste commands. Neither read-only view has New.
   for (const id of [fs.MY_COMPUTER, fs.RECYCLE_BIN]) {
     fs.open(id);
     await flushShell();
@@ -777,6 +776,9 @@ test("a right-click on the empty list opens the folder's menu, like XP", async (
       "Arrange Icons By ▸",
       "Refresh",
       "-",
+      ...(id === fs.MY_COMPUTER
+        ? ["Paste (gray)", "Paste Shortcut (gray)", "-"]
+        : []),
       "Properties",
     ]);
     h.key(s.document.activeElement, "Escape");

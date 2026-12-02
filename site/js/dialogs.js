@@ -1399,16 +1399,15 @@
     node.type === "file" ? displayFileName(node.name) : node.name;
   // A rename box shows the name without its hidden extension, and the new
   // name keeps that extension, like XP. So "notes.txt" typed in the box of
-  // "a.txt" names the file "notes.txt.txt". The checks go on the whole new
-  // name: "con" typed for "a.txt" is "con.txt", a device name with an
-  // extension, which gets XP's message. XP keeps a period before the
-  // hidden extension. An empty box keeps the old name.
+  // "a.txt" names the file "notes.txt.txt". XP ignores an empty name or
+  // bare device name before it adds the extension. A dotted device name
+  // gets the name-in-use error. A period stays before the hidden extension.
   const renameBoxText = (node) => displayName(node);
   const renamedName = (node, value) => {
-    const typed = value.replace(/[.\s]+$/, "");
+    const typed = renameBoxName(value);
     if (!typed) return null;
     const extension = node.type === "file" ? hiddenExtension(node.name) : "";
-    return renameBoxName(extension ? value.trimEnd() + extension : typed);
+    return extension ? renameBoxName(value.trimEnd() + extension) : typed;
   };
 
   // Explorer, the Desktop and the file dialogs check a rename the same way.

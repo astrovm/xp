@@ -447,7 +447,7 @@ test("a desktop rename box keeps the old name for an empty or device name", asyn
 
 // With XP's default, the box hides the extension of a known type. The new
 // name gets that extension back first, and the checks above go on the
-// whole name: "con" is "con.txt", and "other" is "other.txt".
+// whole name after XP ignores a bare DOS device name.
 test("with extensions hidden, rename boxes check the whole new name, like XP", async () => {
   const s = await login(await loadShell());
   const fs = s.window.VirtualFS;
@@ -482,14 +482,14 @@ test("with extensions hidden, rename boxes check the whole new name, like XP", a
       await settle();
     };
     // An empty box keeps the old name, with no message.
-    for (const value of ["", "  ", ". "]) {
+    for (const value of ["", "  ", ". ", "con", "NUL "]) {
       await rename(value);
       expect(dialogs(s)).toEqual([]);
       expect(fs.getNode(node.id).name).toBe(name);
     }
     // A device name and a name in use get XP's text for a name in use,
     // and the box opens again without the extension.
-    for (const value of ["con", "NUL ", taken]) {
+    for (const value of ["con.txt", "NUL .txt", taken]) {
       await rename(value);
       expect(dialogs(s)).toEqual([
         {

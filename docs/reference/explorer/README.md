@@ -50,8 +50,10 @@ position and size. It builds on the shared window and dialog pass.
   the extension in the **File name** box when you select a file. **Save As**
   uses the full path in a replace question. A rename box keeps the hidden
   extension, and a period typed at the end of the name stays before that
-  extension. **Tools** → **Folder Options** → **View** turns extension hiding
-  off, and **Reset** turns it on again.
+  extension. A bare device name such as `con` keeps the old name without a
+  warning. `con.txt` shows the name-in-use error. **Tools** → **Folder
+  Options** → **View** turns extension hiding off, and **Reset** turns it on
+  again.
 - **Tools** → **Folder Options** opens a sheet of that window, modal to
   it: the window is disabled while the sheet is open, and other windows
   stay usable. Each window gets its own sheet. The sheet hides while its
