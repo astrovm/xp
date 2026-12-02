@@ -1592,6 +1592,51 @@ test("Open shows the display name but opens the exact selected file", async () =
   expect((await result).id).toBe(noExtension.id);
 });
 
+test("Open keeps the selected file when switching to All Files", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const startFolder = fs.MY_DOCUMENTS;
+  fs.createFile(startFolder, "c", { content: "other" });
+  const text = fs.createFile(startFolder, "c.txt", { content: "selected" });
+  const result = s.window.XPDialogs.openFile({ startFolder, filter: [".txt"] });
+  const dialog = current(s);
+  dialog.querySelector(`[data-node-id="${text.id}"]`).click();
+  const type = dialog.querySelector(".dlg-file-type");
+  type.value = "";
+  type.dispatchEvent(new s.window.Event("change", { bubbles: true }));
+  expect(dialog.querySelector("#dlg-file-name").value).toBe("c");
+  dialog.querySelector('[data-action="accept"]').click();
+  expect((await result).id).toBe(text.id);
+});
+
+test("Save As keeps the output format when a wildcard shows an unsupported file", async () => {
+  const s = await login(await loadShell());
+  const fs = s.window.VirtualFS;
+  const startFolder = fs.MY_DOCUMENTS;
+  const gif = fs.createFile(startFolder, "pic.gif", {
+    content: "original GIF",
+  });
+  const result = s.window.XPDialogs.saveFile({
+    startFolder,
+    filter: [".bmp", ".png"],
+    defaultExtension: ".bmp",
+    allFiles: false,
+  });
+  const dialog = current(s);
+  dialog.querySelector("#dlg-file-name").value = "*.gif";
+  const save = dialog.querySelector('[data-action="accept"]');
+  save.click();
+  dialog.querySelector(`[data-node-id="${gif.id}"]`).click();
+  save.click();
+  await flushShell();
+  expect(dialogs(s).length).toBe(0);
+  expect(await result).toEqual({
+    parentId: startFolder,
+    name: "pic.gif.bmp",
+    existingId: null,
+  });
+});
+
 test("Open does not use a stale picker selection after the file changes", async () => {
   const s = await login(await loadShell());
   const d = s.window.XPDialogs;
@@ -1611,6 +1656,15 @@ test("Open does not use a stale picker selection after the file changes", async 
     dialog.querySelector(`[data-node-id="${file.id}"]`).click();
     expect(dialog.querySelector("#dlg-file-name").value).toBe("same");
     change(file.id);
+    dialog.querySelector('[data-action="accept"]').click();
+    await flushShell();
+    expect(current(s)?.querySelector(".dlg-text")?.textContent).toContain(
+      "same.txt",
+    );
+    key(s, "Enter");
+    await flushShell();
+    expect(current(s)).toBe(dialog);
+    dialog.querySelector(`[data-node-id="${plain.id}"]`).click();
     dialog.querySelector('[data-action="accept"]').click();
     expect((await result).id).toBe(plain.id);
   }

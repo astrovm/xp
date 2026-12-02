@@ -564,6 +564,24 @@ test("Paint opens a new Bitmap Image with its name and saves to it, like XP", as
   expect(s.document.activeElement === h.item(pic.id)).toBeTrue();
 });
 
+test("Enter gives the keys to the Arrange Icons By choices", async () => {
+  const { s, win, key } = await setup();
+  const list = win.querySelector(".explorer-items");
+  list.dispatchEvent(
+    new s.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+  );
+  const menu = win.querySelector(".explorer-context-menu");
+  const first = menu.querySelector('[data-action="arrange-name"]');
+  const parent = first
+    .closest(".context-parent")
+    .querySelector(".context-submenu-button");
+  parent.focus();
+  key(parent, "Enter");
+  expect(s.document.activeElement.dataset.action).toBe("arrange-name");
+  key(first, "ArrowDown");
+  expect(s.document.activeElement.dataset.action).toBe("arrange-size");
+});
+
 test("Arrange Icons By sorts the folder without losing its view", async () => {
   const { s, fs, win, folder } = await setup();
   const small = fs.createFile(folder.id, "Z small.bmp", { content: "x" });

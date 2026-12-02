@@ -2450,7 +2450,6 @@
           typeSelect.appendChild(option);
         });
       typeSelect.addEventListener("change", () => {
-        clearSelectedFile();
         activeFilter = typeSelect.value ? typeSelect.value.split(",") : null;
         namePattern = null;
         renderList();
@@ -2562,10 +2561,16 @@
         if (selectedFile && nameInput.value === selectedFile.label) {
           const node = fs().getNode(selectedFile.id);
           if (
-            node?.parent === currentFolderId &&
-            node.name === selectedFile.name
-          )
-            return finish(currentFolderId, node.name);
+            node?.parent !== currentFolderId ||
+            node.name !== selectedFile.name
+          ) {
+            renderList();
+            warn(
+              `Cannot find the "${selectedFile.name}" file.\nSelect a file or type its name and try again.`,
+            );
+            return;
+          }
+          return finish(currentFolderId, completeName(node.name, activeFilter));
         }
         const typed = nameInput.value.trim();
         // An empty name is for onAccept to refuse or take.

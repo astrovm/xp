@@ -1061,8 +1061,9 @@ const addContextSubmenu = (menu, label, buildItems) => {
   parent.addEventListener("pointerenter", open);
   parent.addEventListener("pointerleave", close);
   button.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowRight") {
+    if (event.key === "ArrowRight" || event.key === "Enter") {
       event.preventDefault();
+      event.stopPropagation();
       open();
       child.querySelector("button:not(:disabled)")?.focus();
     }
