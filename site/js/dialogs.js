@@ -2570,7 +2570,12 @@
             );
             return;
           }
-          return finish(currentFolderId, completeName(node.name, activeFilter));
+          // All Files accepts the picked name as it is. A wildcard can
+          // also reveal files outside a specific output type, as in Paint.
+          const name = activeFilter?.length
+            ? completeName(node.name, activeFilter)
+            : node.name;
+          return finish(currentFolderId, name);
         }
         const typed = nameInput.value.trim();
         // An empty name is for onAccept to refuse or take.

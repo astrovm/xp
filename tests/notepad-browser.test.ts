@@ -146,6 +146,26 @@ test("Notepad Save As creates a text file, overwrites it and opens another docum
   await h.answer("no");
   expect(h.win.isConnected).toBeFalse();
 });
+test("Notepad Save As replaces the selected extensionless file under All Files", async () => {
+  const h = await setup();
+  const plain = h.fs.createFile(h.fs.MY_DOCUMENTS, "c", { content: "plain" });
+  const text = h.fs.createFile(h.fs.MY_DOCUMENTS, "c.txt", { content: "text" });
+  h.edit("updated");
+  await h.command("save-as");
+  const dialog = h.s.document.querySelector(".xp-file-dialog");
+  const type = dialog.querySelector(".dlg-file-type");
+  type.value = "";
+  type.dispatchEvent(new h.s.window.Event("change"));
+  dialog.querySelector(`[data-node-id="${plain.id}"]`).click();
+  expect(dialog.querySelector("#dlg-file-name").value).toBe("c");
+  await h.answer("accept");
+  expect(h.s.document.querySelector(".dlg-text").textContent).toBe(
+    `${h.fs.getPath(plain.id)} already exists.\nDo you want to replace it?`,
+  );
+  await h.answer("yes");
+  expect(h.fs.getContent(plain.id)).toBe("updated");
+  expect(h.fs.getContent(text.id)).toBe("text");
+});
 test("Notepad saves a deleted file outside the Recycle Bin, under its own name", async () => {
   const h = await setup();
   // The Recycle Bin already has a note.txt, so the deleted file gets a
