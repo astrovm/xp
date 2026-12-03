@@ -236,8 +236,8 @@ window.addEventListener("hashchange", () => {
   const gameId = getHashGameId();
   if (gameId) {
     openLinkedGame(gameId);
-  } else {
-    // Empty hash means "back to desktop"
+  } else if (!window.location.hash) {
+    // Only an empty hash means "back to desktop".
     minimizeAllWindows();
   }
 });

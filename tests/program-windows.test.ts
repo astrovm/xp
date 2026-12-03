@@ -389,6 +389,42 @@ test("system applications without lazy loading open directly", async () => {
   expect(win.querySelector(".direct-system-window")).toBe(element);
 });
 
+test("an unsupported hash keeps open windows visible and focused", async () => {
+  const s = await login(await loadShell());
+  clickStartAction(s, "documents");
+  await runCommand(s, "mspaint");
+  const paint = s.document.querySelector('.xp-window[data-game="__paint"]');
+  const explorer = s.document.querySelector(
+    '.xp-window[data-game="__my-documents"]',
+  );
+  expect(paint.style.display).not.toBe("none");
+  expect(explorer.style.display).not.toBe("none");
+  expect(paint.classList.contains("active")).toBeTrue();
+
+  const navigate = async (hash) => {
+    const url = new URL(s.window.location.href);
+    url.hash = hash;
+    s.window.history.replaceState(null, "", url.href);
+    s.window.dispatchEvent(new s.window.HashChangeEvent("hashchange"));
+    await settle();
+  };
+  for (const hash of ["#paint", "#constructor"]) {
+    await navigate(hash);
+    expect(paint.style.display).not.toBe("none");
+    expect(explorer.style.display).not.toBe("none");
+    expect(paint.classList.contains("active")).toBeTrue();
+  }
+
+  await navigate("#minesweeper");
+  const mines = s.document.querySelector(
+    '.xp-window[data-game="__minesweeper"]',
+  );
+  expect(mines.style.display).not.toBe("none");
+  await navigate("");
+  for (const win of [paint, explorer, mines])
+    expect(win.style.display).toBe("none");
+});
+
 test("Paint saves through the shell's Save As dialog into My Pictures", async () => {
   const s = await login(await loadShell());
   const fs = s.window.VirtualFS;
