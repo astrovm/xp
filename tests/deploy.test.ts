@@ -876,6 +876,9 @@ describe("atomic build", () => {
       [client]: await Bun.file(
         new URL(`../site/${client}`, import.meta.url),
       ).text(),
+      "apps/core/preview-worker-client.js": await Bun.file(
+        new URL("../site/apps/core/preview-worker-client.js", import.meta.url),
+      ).text(),
       [worker]: await Bun.file(
         new URL(`../site/${worker}`, import.meta.url),
       ).text(),
@@ -923,6 +926,94 @@ describe("atomic build", () => {
       "Could not bundle TIFF preview worker",
     );
     expect(await Bun.file(join(outputDir, builtWorker)).exists()).toBeTrue();
+  });
+
+  test("the hashed offline AVI worker loads its hashed Wasm and decodes MP42", async () => {
+    const project = await makeTemporaryDirectory();
+    const sourceDir = join(project, "site");
+    const outputDir = join(project, "dist");
+    await makeSource(sourceDir);
+    await symlink(
+      join(import.meta.dir, "../node_modules"),
+      join(project, "node_modules"),
+      "dir",
+    );
+    const paths = [
+      "apps/core/avi-preview-client.js",
+      "apps/core/preview-worker-client.js",
+      "apps/core/avi-preview-worker.js",
+      "apps/core/avi-preview.js",
+      "apps/core/preview-png.js",
+      "vendor/ffmpeg/avi-preview.wasm",
+      "vendor/ffmpeg/source.html",
+    ];
+    const sourceArchive = "vendor/ffmpeg/ffmpeg-9.1.tar.xz";
+    await writeFiles(sourceDir, {
+      "apps/index.js":
+        'export { createAviPreviewDecoder } from "./core/avi-preview-client.js";',
+      [sourceArchive]: "FFmpeg source archive",
+      ...Object.fromEntries(
+        await Promise.all(
+          paths.map(async (path) => [
+            path,
+            new Uint8Array(
+              await Bun.file(
+                new URL(`../site/${path}`, import.meta.url),
+              ).arrayBuffer(),
+            ),
+          ]),
+        ),
+      ),
+    });
+    await build({
+      sourceDir,
+      outputDir,
+      version: "26.07.28-abcdef0",
+      installRuffle: async (jsDir: string) => writeFiles(jsDir, ruffleRuntime),
+    });
+    const files = await fileSnapshot(outputDir);
+    const find = (pattern: RegExp) => {
+      const path = [...files.keys()].find((name) => pattern.test(name));
+      if (!path) throw new Error(`Missing release file matching ${pattern}`);
+      return path;
+    };
+    const clientPath = find(/^apps\/core\/avi-preview-client\.\w+\.js$/);
+    const workerPath = find(/^apps\/core\/avi-preview-worker\.\w+\.js$/);
+    const wasmPath = find(/^vendor\/ffmpeg\/avi-preview\.\w+\.wasm$/);
+    const archivePath = find(/^vendor\/ffmpeg\/ffmpeg-9\.1\.tar\.\w+\.xz$/);
+    expect(files.get(clientPath)?.toString()).toContain(
+      `"./${basename(workerPath)}"`,
+    );
+    expect(files.get(workerPath)?.toString()).toContain(`"../../${wasmPath}"`);
+    const noticesPath = find(/^vendor\/ffmpeg\/source\.\w+\.html$/);
+    expect(files.get(noticesPath)?.toString()).toContain(
+      `"./${basename(archivePath)}"`,
+    );
+    const manifest = files.get("sw.26.07.28-abcdef0.js")?.toString();
+    for (const path of [clientPath, workerPath, wasmPath]) {
+      expect(manifest).toContain(path);
+    }
+    expect(manifest).not.toContain(archivePath);
+    await validatePrecacheIntegrity(outputDir);
+
+    const encoded = Buffer.from(
+      await Bun.file(
+        new URL("./fixtures/mp42-red.avi", import.meta.url),
+      ).arrayBuffer(),
+    ).toString("base64");
+    // A file URL models a release with zero network access. The real worker
+    // must resolve and load its adjacent hashed assets to answer.
+    const worker = new Worker(join(outputDir, workerPath), { type: "module" });
+    try {
+      const png = await new Promise<string | null>((resolve, reject) => {
+        worker.onmessage = ({ data }) => resolve(data);
+        worker.onerror = ({ message }) => reject(new Error(message));
+        worker.postMessage(`data:video/x-msvideo;base64,${encoded}`);
+      });
+      expect(png).toStartWith("data:image/png;base64,");
+    } finally {
+      worker.terminate();
+    }
   });
 
   test("preserves previous output after a failed build", async () => {

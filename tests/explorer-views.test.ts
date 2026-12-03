@@ -1682,6 +1682,103 @@ test("Explorer shows the TIFF file icon when workers are unavailable", async () 
   expect(h.item(win, png.id).querySelector(".thumbnail-picture").src).toBe(ART);
 });
 
+test("Explorer thumbnails decode the XP MP42 fixture without changing the download", async () => {
+  const fixture = Buffer.from(
+    await Bun.file(
+      new URL("./fixtures/mp42-red.avi", import.meta.url),
+    ).arrayBuffer(),
+  );
+  const workerUrl = new URL(
+    "../site/apps/core/avi-preview-worker.js",
+    import.meta.url,
+  );
+  const workers = [];
+  const messages = [];
+  const h = await openShell({
+    beforeScripts(window) {
+      window.Worker = class {
+        constructor(url, options) {
+          const worker = new Worker(url, options);
+          workers.push({ worker, url });
+          this.worker = worker;
+        }
+        postMessage(source) {
+          messages.push(
+            new Promise((resolve, reject) => {
+              this.worker.onmessage = (event) => {
+                this.onmessage(event);
+                resolve();
+              };
+              this.worker.onerror = (event) => reject(new Error(event.message));
+              this.worker.postMessage(source);
+            }),
+          );
+        }
+        terminate() {
+          this.worker.terminate();
+        }
+      };
+    },
+  });
+  try {
+    const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Videos");
+    const original =
+      "data:video/x-msvideo;base64," + fixture.toString("base64");
+    const movie = h.fs.createFile(folder.id, "movie.avi", {
+      content: original,
+      contentEncoding: "data-url",
+    });
+    const unsupportedBytes = Buffer.from(
+      await Bun.file(
+        new URL("./fixtures/unsupported-mp4v.avi", import.meta.url),
+      ).arrayBuffer(),
+    );
+    const unsupported = h.fs.createFile(folder.id, "unsupported.avi", {
+      content:
+        "data:application/octet-stream;base64," +
+        unsupportedBytes.toString("base64"),
+      contentEncoding: "data-url",
+    });
+    const damaged = h.fs.createFile(folder.id, "damaged.avi", {
+      content: original.slice(0, -400),
+      contentEncoding: "data-url",
+    });
+    await h.open(folder.id);
+    expect(workers.map(({ url }) => url.href)).toEqual([workerUrl.href]);
+    for (const message of messages) await message;
+    await flushShell();
+    expect(messages).toHaveLength(3);
+    const win = h.explorer();
+    const item = h.item(win, movie.id);
+    expect(item.querySelector(".thumbnail-picture").src).toStartWith(
+      "data:image/png;base64,",
+    );
+    for (const file of [unsupported, damaged]) {
+      const icon = h
+        .item(win, file.id)
+        .querySelector(".explorer-item-icon img");
+      expect(icon.classList.contains("thumbnail-picture")).toBeFalse();
+      expect(icon.src).not.toStartWith("data:");
+    }
+    expect(h.fs.getNode(movie.id).content).toBe(original);
+    const { window } = h.s;
+    const downloads = [];
+    window.URL.createObjectURL = (blob) => {
+      downloads.push(blob);
+      return "blob:movie";
+    };
+    window.URL.revokeObjectURL = () => {};
+    window.HTMLAnchorElement.prototype.click = () => {};
+    item.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true }));
+    win.querySelector('[data-command="download"]').click();
+    await flushShell();
+    expect(downloads).toHaveLength(1);
+    expect(Buffer.from(await downloads[0].arrayBuffer())).toEqual(fixture);
+  } finally {
+    for (const { worker } of workers) worker.terminate();
+  }
+});
+
 test("Explorer previews a picture in the native viewer without editing it", async () => {
   const h = await openShell();
   const folder = h.fs.createFolder(h.fs.MY_DOCUMENTS, "Album");

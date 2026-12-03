@@ -1596,6 +1596,10 @@
   const setTiffPreviewDecoder = (decode) => {
     decodeTiffPreview = decode;
   };
+  let decodeAviPreview;
+  const setAviPreviewDecoder = (decode) => {
+    decodeAviPreview = decode;
+  };
   const previewSources = new WeakMap();
   const picturePreviewInput = (image) => previewSources.get(image);
   const loadPicturePreview = (image, source, onError) => {
@@ -1682,6 +1686,31 @@
       show(cover ? [cover] : regular, !!cover);
       folder.appendChild(pictures);
       icon.replaceChildren(folder);
+      return icon;
+    }
+    if (node.ext === ".avi") {
+      // Only the thumbnail view treats a video frame as an image. Keep the
+      // original file and its icon while the worker tries to decode it.
+      if (
+        !decodeAviPreview ||
+        node.contentEncoding === "text" ||
+        !/^data:/i.test(node.content)
+      )
+        return icon;
+      void decodeAviPreview(node.content).then(
+        (png) => {
+          const preview = document.createElement("img");
+          preview.className = "thumbnail-picture";
+          preview.alt = "";
+          loadPicturePreview(preview, png, () =>
+            icon.replaceWith(createIcon(node)),
+          );
+          icon.replaceChildren(preview);
+        },
+        () => {
+          // The original file type icon is already in place.
+        },
+      );
       return icon;
     }
     const url = picturePreviewSource(node);
@@ -3075,6 +3104,7 @@
     embeddedFileIconSource,
     loadPicturePreview,
     picturePreviewInput,
+    setAviPreviewDecoder,
     setTiffPreviewDecoder,
     measurePicture,
     browseFiles,

@@ -44,8 +44,7 @@ export const RUFFLE_PACKAGE = "@ruffle-rs/ruffle";
 export const FFLATE_JS_PATH = "vendor/fflate/index.js";
 export const JS_DOS_ROOT_PATH = "vendor/js-dos";
 export const WEBTORRENT_JS_PATH = "vendor/webtorrent/webtorrent.min.js";
-const TIFF_PREVIEW_PATH = "apps/core/tiff-preview.js";
-const TIFF_PREVIEW_WORKER_PATH = "apps/core/tiff-preview-worker.js";
+const PREVIEW_WORKERS = ["TIFF", "AVI"] as const;
 export const DEFAULT_UPDATE_STABILITY_DELAY_MS = 6 * 60 * 60 * 1000;
 export const SITE_ORIGIN = "https://xp.4st.li";
 /** Entry points fetched by a fixed URL; every other file is named by content. */
@@ -239,30 +238,34 @@ export async function installFflate(
   await cp(sourceJavaScript, target, { preserveTimestamps: true });
 }
 
-async function bundleTiffPreviewWorker(sourceDir: string, outputDir: string) {
-  const entry = join(sourceDir, TIFF_PREVIEW_WORKER_PATH);
-  if (!(await isFile(entry))) return;
-
+async function bundlePreviewWorkers(sourceDir: string, outputDir: string) {
   // Bundle the decoder into the worker. Content addressing rewrites the
   // worker URL in its client, and the offline cache includes the bundle.
-  const result = await Bun.build({
-    entrypoints: [entry],
-    target: "browser",
-    format: "esm",
-    minify: true,
-    throw: false,
-  });
-  if (!result.success) {
-    throw new Error(
-      `Could not bundle TIFF preview worker: ${result.logs.join("\n")}`,
+  for (const format of PREVIEW_WORKERS) {
+    const decoder = `apps/core/${format.toLowerCase()}-preview`;
+    const worker = `${decoder}-worker.js`;
+    const entry = join(sourceDir, worker);
+    if (!(await isFile(entry))) continue;
+    const result = await Bun.build({
+      entrypoints: [entry],
+      target: "browser",
+      format: "esm",
+      minify: true,
+      throw: false,
+    });
+    if (!result.success) {
+      throw new Error(
+        `Could not bundle ${format} preview worker: ${result.logs.join("\n")}`,
+      );
+    }
+    const license = await readFile(join(FFLATE_SOURCE, "LICENSE"), "utf8");
+    await Bun.write(
+      join(outputDir, worker),
+      new Blob([`/*\n${license.trim()}\n*/\n`, result.outputs[0]]),
     );
+    await rm(join(outputDir, `${decoder}.js`), { force: true });
   }
-  const license = await readFile(join(FFLATE_SOURCE, "LICENSE"), "utf8");
-  await Bun.write(
-    join(outputDir, TIFF_PREVIEW_WORKER_PATH),
-    new Blob([`/*\n${license.trim()}\n*/\n`, result.outputs[0]]),
-  );
-  await rm(join(outputDir, TIFF_PREVIEW_PATH), { force: true });
+  await rm(join(outputDir, "apps/core/preview-png.js"), { force: true });
 }
 
 export async function installJsDos(
@@ -1160,7 +1163,7 @@ export async function build({
       preserveTimestamps: true,
     });
     const paths = new BuildPaths(stagingDir);
-    await bundleTiffPreviewWorker(resolvedSource, stagingDir);
+    await bundlePreviewWorkers(resolvedSource, stagingDir);
     await installFflate(stagingDir);
     await installJsDos(stagingDir);
     await installWebtorrent(stagingDir);

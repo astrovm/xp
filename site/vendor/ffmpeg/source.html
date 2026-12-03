@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>AVI Thumbnail Decoder Source</title>
+  <h1>AVI Thumbnail Decoder Source</h1>
+  <p>
+    Astro XP uses <a href="https://ffmpeg.org/">FFmpeg</a> 9.1 under the
+    <a href="./COPYING.LGPLv2.1.txt">GNU Lesser General Public License 2.1</a>
+    or later to decode AVI thumbnails in a local WebAssembly worker.
+  </p>
+  <p>
+    The build uses the unmodified FFmpeg source release and enables only the
+    AVI demuxer and MS-MPEG4v2 decoder with their internal dependencies.
+  </p>
+  <ul>
+    <li>
+      <a href="./ffmpeg-9.1.tar.xz" download="ffmpeg-9.1.tar.xz">
+        FFmpeg 9.1 source archive
+      </a>
+    </li>
+    <li>
+      <a href="./avi-preview.c" download="avi-preview.c">Thumbnail wrapper source</a>
+    </li>
+    <li>
+      <a href="./build-avi-preview.sh" download="build-avi-preview.sh">Build script</a>
+    </li>
+    <li><a href="./avi-preview.wasm">WebAssembly decoder</a></li>
+    <li><a href="./wasi-libc-license.txt">WASI libc license</a></li>
+    <li><a href="./llvm-compiler-rt-license.txt">LLVM compiler runtime license</a></li>
+    <li><a href="./Apache-2.0.txt">Apache License 2.0</a></li>
+    <li><a href="./CC0-1.0.txt">CC0 1.0 Universal</a></li>
+    <li><a href="./wrapper-license.txt">Thumbnail wrapper license</a></li>
+  </ul>
+  <p>
+    To rebuild, save the source archive, wrapper and build script in one
+    directory. Use Clang and the LLVM tools with a WASI SDK sysroot. Set
+    <code>WASI_SYSROOT</code> to that sysroot and run
+    <code>sh build-avi-preview.sh</code>. Use
+    <code>CLANG</code>, <code>LLVM_AR</code>, <code>LLVM_RANLIB</code>,
+    <code>LLVM_NM</code> and <code>WASI_RESOURCE_DIR</code> to select a
+    non-default toolchain.
+  </p>
+  <p>
+    The release binary was built with Ubuntu Clang 21.1.8, WASI libc
+    0.0~git20250726.3f7eb4c-4 and the matching LLVM 21.1.8 builtins.
+  </p>
+</html>
