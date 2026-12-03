@@ -473,7 +473,9 @@ async function contentPackages(paths: BuildPaths): Promise<ContentPackage[]> {
       }
     }
   }
-  const candidates = [JS_DOS_ROOT_PATH, PINBALL_RUNTIME_PATH];
+  // Chromium can choose the URL's name rather than download= for source
+  // archives and scripts. Keep their original names in a versioned package.
+  const candidates = [JS_DOS_ROOT_PATH, PINBALL_RUNTIME_PATH, "vendor/ffmpeg"];
   for (const name of ["pipes", "scummvm"]) {
     const directory = join(paths.root, "vendor", name);
     if (!(await isDirectory(directory))) continue;

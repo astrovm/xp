@@ -110,6 +110,10 @@ test("unsupported AVI, corrupted packets, and misframed inputs keep the worker u
     const corruptHeader = Buffer.from(valid);
     corruptHeader.writeUInt32LE(0xffffffff, 4);
     await expect(decode(fileSource(corruptHeader))).resolves.toBeNull();
+    // Declaring a RIFF form that ends before movi must not expose the
+    // otherwise intact frame that follows outside the declared form.
+    corruptHeader.writeUInt32LE(1016, 4);
+    await expect(decode(fileSource(corruptHeader))).resolves.toBeNull();
     const { width, height } = readPng(await decode(fileSource(valid)));
     expect([width, height]).toEqual([128, 78]);
   });

@@ -944,8 +944,11 @@ describe("atomic build", () => {
       "apps/core/avi-preview-worker.js",
       "apps/core/avi-preview.js",
       "apps/core/preview-png.js",
+      "js/shell/start-menu.js",
       "vendor/ffmpeg/avi-preview.wasm",
       "vendor/ffmpeg/source.html",
+      "vendor/ffmpeg/avi-preview.c",
+      "vendor/ffmpeg/build-avi-preview.sh",
     ];
     const sourceArchive = "vendor/ffmpeg/ffmpeg-9.1.tar.xz";
     await writeFiles(sourceDir, {
@@ -979,16 +982,25 @@ describe("atomic build", () => {
     };
     const clientPath = find(/^apps\/core\/avi-preview-client\.\w+\.js$/);
     const workerPath = find(/^apps\/core\/avi-preview-worker\.\w+\.js$/);
-    const wasmPath = find(/^vendor\/ffmpeg\/avi-preview\.\w+\.wasm$/);
-    const archivePath = find(/^vendor\/ffmpeg\/ffmpeg-9\.1\.tar\.\w+\.xz$/);
+    const wasmPath = find(/^vendor\/ffmpeg\.[a-f0-9]{16}\/avi-preview\.wasm$/);
     expect(files.get(clientPath)?.toString()).toContain(
       `"./${basename(workerPath)}"`,
     );
     expect(files.get(workerPath)?.toString()).toContain(`"../../${wasmPath}"`);
-    const noticesPath = find(/^vendor\/ffmpeg\/source\.\w+\.html$/);
-    expect(files.get(noticesPath)?.toString()).toContain(
-      `"./${basename(archivePath)}"`,
-    );
+    const packagePath = dirname(wasmPath);
+    const archivePath = `${packagePath}/ffmpeg-9.1.tar.xz`;
+    const noticesPath = `${packagePath}/source.html`;
+    const notices = files.get(noticesPath)?.toString();
+    const menuPath = find(/^js\/shell\/start-menu\.\w+\.js$/);
+    expect(files.get(menuPath)?.toString()).toContain(`href="/${noticesPath}"`);
+    for (const name of [
+      "ffmpeg-9.1.tar.xz",
+      "avi-preview.c",
+      "build-avi-preview.sh",
+    ]) {
+      expect(files.has(`${packagePath}/${name}`)).toBeTrue();
+      expect(notices).toContain(`href="./${name}" download="${name}"`);
+    }
     const manifest = files.get("sw.26.07.28-abcdef0.js")?.toString();
     for (const path of [clientPath, workerPath, wasmPath]) {
       expect(manifest).toContain(path);

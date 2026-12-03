@@ -23,7 +23,8 @@ function readAvi(source) {
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   const riffLength = new DataView(bytes.buffer).getUint32(4, true);
-  return riffLength >= 4 && riffLength + 8 <= bytes.length ? bytes : null;
+  // The thumbnail decoder reads a single RIFF AVI form, never trailing bytes.
+  return riffLength + 8 === bytes.length ? bytes : null;
 }
 
 let compiled;
