@@ -199,9 +199,6 @@ export async function loadShell({
     return animation as unknown as Animation;
   };
   window.HTMLCanvasElement.prototype.getContext = function getContext() {
-    const width = this.width;
-    const height = this.height;
-    const image = new Uint8ClampedArray(width * height * 4);
     return {
       canvas: this,
       beginPath() {},
@@ -211,8 +208,17 @@ export async function loadShell({
       ellipse() {},
       fillRect() {},
       fillText() {},
-      getImageData() {
-        return { data: image, width, height };
+      getImageData(
+        _x?: number,
+        _y?: number,
+        width = this.canvas.width,
+        height = this.canvas.height,
+      ) {
+        return {
+          data: new Uint8ClampedArray(width * height * 4),
+          width,
+          height,
+        };
       },
       lineTo() {},
       moveTo() {},

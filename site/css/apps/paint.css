@@ -350,9 +350,8 @@
   image-rendering: pixelated;
   touch-action: none;
 }
-.paint-canvas.zoomed {
-  width: 200%;
-  height: 200%;
+.paint-canvas-downsampled {
+  image-rendering: auto;
 }
 .paint-selection {
   position: absolute;

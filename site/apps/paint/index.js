@@ -3,6 +3,7 @@ import { defineApplication } from "../core/application.js";
 import { showXPAboutDialog } from "../core/about-dialog.js";
 import { wireMenuBar } from "../core/menu-bar.js";
 import { createCanvasEngine } from "./canvas-engine.js";
+import { canAllocatePicture, PICTURE_SIZE_ERROR } from "./canvas-size.js";
 import {
   showAttributesDialog,
   showEditColorsDialog,
@@ -229,9 +230,11 @@ const createMenuBar = (shell, run, panelVisible) => {
 const PICTURE_TYPES = [".bmp", ".dib", ".gif", ".jpg", ".jpeg", ".png"];
 const SAVE_TYPES = PICTURE_TYPES.filter((type) => type !== ".gif");
 
-// The size of a new picture.
+// The size of a new picture on screen. Paint draws into four times
+// as many pixels on each side before any file is saved.
 const NEW_WIDTH = 516;
 const NEW_HEIGHT = 384;
+const NEW_DENSITY = 4;
 
 const imageFromFile = async (url) => {
   if (!url) throw new Error("No picture data");
@@ -241,6 +244,7 @@ const imageFromFile = async (url) => {
     image.addEventListener("error", reject, { once: true });
     image.src = url;
   });
+  if (!canAllocatePicture(image.naturalWidth, image.naturalHeight)) return null;
   const canvas = document.createElement("canvas");
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
@@ -253,15 +257,11 @@ const mountPaint = (shell, instance) => {
   const root = document.createElement("div");
   root.className = "xp-native-program xp-native-paint";
   const canvas = document.createElement("canvas");
-  canvas.width = NEW_WIDTH;
-  canvas.height = NEW_HEIGHT;
   canvas.className = "paint-canvas";
   canvas.setAttribute("aria-label", "Drawing canvas");
   canvas.tabIndex = 0;
   // The canvas gets the keys when the window becomes active.
   canvas.dataset.defaultFocus = "";
-  canvas.getContext("2d").fillStyle = "#ffffff";
-  canvas.getContext("2d").fillRect(0, 0, canvas.width, canvas.height);
   let fileId = null;
   let fileName = "untitled";
   let dirty = false;
@@ -326,6 +326,18 @@ const mountPaint = (shell, instance) => {
         `${x}, ${y}px`;
     },
   });
+  const resetScroll = () => {
+    workspace.scrollLeft = 0;
+    workspace.scrollTop = 0;
+  };
+  const newPicture = () => {
+    engine.reset(NEW_WIDTH * NEW_DENSITY, NEW_HEIGHT * NEW_DENSITY, {
+      density: NEW_DENSITY,
+    });
+    resetScroll();
+  };
+  newPicture();
+  engine.setTool(tool);
   const renderToolOptions = () => {
     toolOptions.replaceChildren();
     const choices =
@@ -430,8 +442,16 @@ const mountPaint = (shell, instance) => {
       // white picture with the file's name, and Save writes to that file
       // (ReactOS mspaint dib.cpp: DoLoadImageFile calls InitializeImage for
       // a main file of size 0).
-      if (file.size === 0) engine.reset(NEW_WIDTH, NEW_HEIGHT);
-      else engine.replace(await imageFromFile(shell.pictureUrl(file)));
+      if (file.size === 0) newPicture();
+      else {
+        const picture = await imageFromFile(shell.pictureUrl(file));
+        if (!picture) {
+          shell.showMessage("Paint", PICTURE_SIZE_ERROR);
+          return;
+        }
+        engine.replace(picture);
+        resetScroll();
+      }
       fileId = file.id;
       fileName = file.name;
       savedContent = file.content;
@@ -521,7 +541,7 @@ const mountPaint = (shell, instance) => {
   const run = async (command) => {
     if (command === "new") {
       if (!(await confirmSaveChanges())) return;
-      engine.reset(NEW_WIDTH, NEW_HEIGHT);
+      newPicture();
       fileId = null;
       fileName = "untitled";
       dirty = false;
@@ -552,10 +572,12 @@ const mountPaint = (shell, instance) => {
     else if (command === "invert") engine.invert();
     else if (command === "flip" || command === "stretch") {
       const values = await showTransformDialog(shell.dialogs, command);
-      if (values) engine.transform(values);
+      if (values && !engine.transform(values))
+        await shell.dialogs.alert(PICTURE_SIZE_ERROR, "Paint", "error");
     } else if (command === "attributes") {
       const values = await showAttributesDialog(shell.dialogs, canvas);
-      if (values) engine.resize(values.width, values.height);
+      if (values && !engine.resize(values.width, values.height))
+        await shell.dialogs.alert(PICTURE_SIZE_ERROR, "Paint", "error");
     } else if (command === "edit-colors") {
       const value = await showEditColorsDialog(
         shell.dialogs,

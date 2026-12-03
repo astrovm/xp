@@ -4,7 +4,7 @@ import { cleanupShells, loadShell, flushShell } from "./helpers/shell-harness";
 import { pressAltGr } from "./helpers/keys";
 import { checkMenuBar } from "./helpers/menu-bar";
 afterEach(cleanupShells);
-async function setup() {
+async function setup([imageWidth, imageHeight] = [8, 6]) {
   const s = await loadShell(),
     titles = [],
     messages = [],
@@ -32,8 +32,8 @@ async function setup() {
       Object.defineProperty(element, "src", {
         set(value) {
           Object.defineProperties(element, {
-            naturalWidth: { value: 8 },
-            naturalHeight: { value: 6 },
+            naturalWidth: { value: imageWidth },
+            naturalHeight: { value: imageHeight },
           });
           queueMicrotask(() =>
             element.dispatchEvent(
@@ -143,6 +143,46 @@ async function setup() {
     canvas: root.querySelector("canvas"),
   };
 }
+test("Paint draws and saves a high-density new picture without enlarging its workspace", async () => {
+  const h = await setup();
+  expect([h.canvas.width, h.canvas.height]).toEqual([2064, 1536]);
+  expect([h.canvas.style.width, h.canvas.style.height]).toEqual([
+    "516px",
+    "384px",
+  ]);
+  await h.command("attributes");
+  expect(h.s.document.querySelector('[name="width"]').value).toBe("2064");
+  expect(h.s.document.querySelector('[name="height"]').value).toBe("1536");
+  await h.answer("cancel");
+  await h.command("save");
+  const bmp = Buffer.from(h.writes[0][2].split(",")[1], "base64");
+  expect([bmp.readInt32LE(18), bmp.readInt32LE(22)]).toEqual([2064, 1536]);
+  await h.command("open");
+  expect([h.canvas.width, h.canvas.height]).toEqual([8, 6]);
+  expect([h.canvas.style.width, h.canvas.style.height]).toEqual(["8px", "6px"]);
+});
+test("Paint reports oversized imports, resize and stretch without changing the picture", async () => {
+  const h = await setup([4096, 4096]);
+  await h.command("open");
+  expect(h.messages.at(-1)[1]).toContain("no more than 8,847,360 pixels");
+  await h.command("attributes");
+  h.s.document.querySelector('[name="width"]').value = "4096";
+  h.s.document.querySelector('[name="height"]').value = "4096";
+  await h.answer("ok");
+  expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
+    "no more than 8,847,360 pixels",
+  );
+  await h.answer("ok");
+  await h.command("stretch");
+  h.s.document.querySelector('[name="horizontal"]').value = "10000";
+  await h.answer("ok");
+  expect(h.s.document.querySelector(".xp-dialog").textContent).toContain(
+    "no more than 8,847,360 pixels",
+  );
+  await h.answer("ok");
+  expect([h.canvas.width, h.canvas.height]).toEqual([2064, 1536]);
+  expect(await h.mounted.beforeClose()).toBeTrue();
+});
 test("Paint saves new and existing pictures, protects unsaved edits and reports failed writes", async () => {
   const h = await setup();
   expect(await h.mounted.beforeClose()).toBeTrue();
@@ -256,7 +296,7 @@ test("Paint opens valid images, rejects damaged files and respects canceled repl
   await h.command("new");
   await h.answer("no");
   expect(h.titles.at(-1)).toBe("untitled - Paint");
-  expect([h.canvas.width, h.canvas.height]).toEqual([516, 384]);
+  expect([h.canvas.width, h.canvas.height]).toEqual([2064, 1536]);
   h.context.openFile = async () => null;
   await h.command("open");
   await h.mounted.openFile({ content: "invalid" });

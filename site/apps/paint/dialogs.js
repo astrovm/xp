@@ -1,3 +1,5 @@
+import { MAX_CANVAS_SIDE } from "./canvas-size.js";
+
 const buttonRow = (dialogs, dialog, accept) => {
   const row = document.createElement("div");
   row.className = "dlg-buttons";
@@ -76,8 +78,8 @@ export const showAttributesDialog = (dialogs, { width, height }) =>
     });
     addHelpButton(dialog);
     dialog.el.classList.add("paint-attributes-dialog");
-    dialog.body.innerHTML = `<p>Width: <input name="width" type="number" min="1" max="4096" value="${width}"></p>
-      <p>Height: <input name="height" type="number" min="1" max="4096" value="${height}"></p>
+    dialog.body.innerHTML = `<p>Width: <input name="width" type="number" min="1" max="${MAX_CANVAS_SIDE}" value="${width}"></p>
+      <p>Height: <input name="height" type="number" min="1" max="${MAX_CANVAS_SIDE}" value="${height}"></p>
       <fieldset><legend>Units</legend><label><input type="radio" checked>Pixels</label></fieldset>
       <fieldset><legend>Colors</legend><label><input type="radio" checked>Colors</label><label><input type="radio" disabled>Black and white</label></fieldset>`;
     buttonRow(dialogs, dialog, () =>

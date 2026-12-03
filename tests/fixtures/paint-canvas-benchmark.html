@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Paint canvas benchmark</title>
+  <!-- Run in a private headless Chrome profile with --dump-dom and
+       --allow-file-access-from-files. Use ?density=1 for the XP baseline. -->
+  <link rel="stylesheet" href="../../site/css/apps/paint.css" />
+  <div class="paint-workspace-shell" style="width: 560px; height: 420px">
+    <div class="paint-workspace">
+      <div class="paint-canvas-frame">
+        <canvas class="paint-canvas"></canvas>
+      </div>
+    </div>
+  </div>
+  <output id="result">Pending</output>
+  <script type="module">
+    import { createCanvasEngine } from "../../site/apps/paint/canvas-engine.js";
+    import { encodeCanvas } from "../../site/apps/paint/file-formats.js";
+
+    const result = document.querySelector("#result");
+    const canvas = document.querySelector("canvas");
+    const frame = canvas.parentElement;
+    const viewport = frame.parentElement;
+    const engine = createCanvasEngine({ canvas, frame });
+    const context = canvas.getContext("2d");
+    const density = location.search === "?density=1" ? 1 : 4;
+    // Synthetic pointer events cannot acquire native pointer capture.
+    canvas.setPointerCapture = () => {};
+    const pointer = (type, x, y) => {
+      const rect = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: rect.left + x,
+          clientY: rect.top + y,
+        }),
+      );
+    };
+    const check = (condition, message) => {
+      if (!condition) throw new Error(message);
+    };
+    const red = (x, y) => context.getImageData(x, y, 1, 1).data[0];
+    const elapsed = (start) =>
+      Math.round((performance.now() - start) * 100) / 100;
+
+    try {
+      if (density === 1) engine.reset(516, 384);
+      else engine.reset(2064, 1536, { density });
+      const { width, height } = canvas.getBoundingClientRect();
+      check(
+        width === 516 && height === 384,
+        "The default view does not fit the XP drawing area.",
+      );
+      check(
+        viewport.scrollWidth === viewport.clientWidth,
+        "Unexpected normal-view overflow.",
+      );
+      engine.setTool("pencil");
+      let start = performance.now();
+      pointer("pointerdown", 4.25, 5.25);
+      for (let i = 1; i <= 120; i++)
+        pointer("pointermove", 4.25 + i * 3, 5.25 + i * 2.5);
+      pointer("pointerup", 364.25, 305.25);
+      const pencilMs = elapsed(start);
+      if (density === 4) {
+        check(
+          red(16, 20) === 0 && red(15, 20) === 255,
+          "The pencil lost finer pointer coordinates.",
+        );
+        check(
+          red(17, 21) === 0,
+          "The pencil did not draw at the backing pixel.",
+        );
+      }
+
+      engine.setTool("ellipse");
+      start = performance.now();
+      pointer("pointerdown", 370, 320);
+      for (let i = 1; i <= 60; i++)
+        pointer("pointermove", 370 - i * 4, 320 - i * 4);
+      pointer("pointerup", 130, 80);
+      const shapeMs = elapsed(start);
+      const edge = context.getImageData(
+        247 * density,
+        78 * density,
+        7 * density,
+        5 * density,
+      ).data;
+      check(
+        edge.some((n) => n < 255),
+        "The ellipse did not reach the final edge.",
+      );
+      if (density === 4) {
+        const pixelBlock = context.getImageData(
+          250 * density,
+          79 * density,
+          density,
+          density,
+        ).data;
+        check(
+          new Set(pixelBlock).size > 1,
+          "The ellipse edge repeats one value in a 4 × 4 block.",
+        );
+      }
+
+      start = performance.now();
+      check(engine.undo(), "Undo failed.");
+      const undoMs = elapsed(start);
+      check(
+        red(250 * density, 80 * density) === 255,
+        "Undo left ellipse pixels.",
+      );
+      check(engine.redo(), "Repeat failed.");
+
+      start = performance.now();
+      const bmp = await encodeCanvas(canvas, "drawing.bmp");
+      const bmpMs = elapsed(start);
+      const [prefix, body] = bmp.split(",");
+      const header = Uint8Array.from(atob(body.slice(0, 72)), (c) =>
+        c.charCodeAt(0),
+      );
+      const view = new DataView(header.buffer);
+      check(prefix === "data:image/bmp;base64", "Save did not write a BMP.");
+      check(view.getInt32(18, true) === 516 * density, "Wrong BMP width.");
+      check(view.getInt32(22, true) === 384 * density, "Wrong BMP height.");
+      if (density === 4) {
+        const bmpRed = (x, y) => {
+          const stride = Math.ceil((canvas.width * 3) / 4) * 4;
+          const byte = 54 + (canvas.height - 1 - y) * stride + x * 3 + 2;
+          const block = Math.floor(byte / 3) * 4;
+          return atob(body.slice(block, block + 4)).charCodeAt(byte % 3);
+        };
+        check(
+          bmpRed(16, 20) === 0 && bmpRed(15, 20) === 255,
+          "Save lost real backing pixels.",
+        );
+        engine.setTool("magnifier");
+        pointer("pointerdown", 0, 0);
+        check(
+          canvas.getBoundingClientRect().width === 1032 &&
+            canvas.width === 2064,
+          "Zoom resized the bitmap.",
+        );
+        check(
+          viewport.scrollWidth > viewport.clientWidth,
+          "The zoomed view cannot scroll.",
+        );
+        viewport.scrollLeft = 48;
+        check(viewport.scrollLeft === 48, "Zoomed view did not scroll.");
+        pointer("pointerdown", 49, 0);
+        check(
+          viewport.scrollLeft === 0,
+          "The unzoomed view did not reset horizontal scroll.",
+        );
+
+        const source = new ImageData(3, 2);
+        source.data.fill(255);
+        source.data.set([7, 0, 0, 255], 0);
+        engine.replace(source);
+        check(
+          engine.transform({ operation: "rotate", angle: 90 }),
+          "Rotate failed.",
+        );
+        check(
+          canvas.width === 2 && canvas.height === 3 && red(1, 0) === 7,
+          "Rotate sampled or lost a pixel.",
+        );
+      }
+      result.textContent = JSON.stringify({
+        density,
+        display: [width, height],
+        bitmap: [view.getInt32(18, true), view.getInt32(22, true)],
+        pencilMs,
+        shapeMs,
+        undoMs,
+        bmpMs,
+        bmpBytes: view.getUint32(2, true),
+      });
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+    }
+  </script>
+</html>

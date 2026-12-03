@@ -702,14 +702,20 @@ test("Paint opens a new Bitmap Image with its name and saves to it, like XP", as
   expect(s.document.querySelectorAll(".xp-dialog").length).toBe(0);
   expect(paint.querySelector(".title-text").textContent).toBe("pic - Paint");
   const canvas = paint.querySelector(".paint-canvas");
-  expect([canvas.width, canvas.height]).toEqual([516, 384]);
+  expect([canvas.width, canvas.height]).toEqual([2064, 1536]);
+  expect([canvas.style.width, canvas.style.height]).toEqual(["516px", "384px"]);
   // A change, then Save, writes the picture to pic.bmp, with no Save As.
   paint.querySelector('[data-paint-command="clear-image"]').click();
   await flushShell();
   paint.querySelector('[data-paint-command="save"]').click();
   for (let i = 0; i < 4; i += 1) await flushShell();
   expect(s.document.querySelectorAll(".xp-dialog").length).toBe(0);
-  expect(fs.getNode(pic.id).content).toStartWith("data:image/bmp");
+  const [type, encoded] = fs.getNode(pic.id).content.split(",");
+  expect(type).toBe("data:image/bmp;base64");
+  const header = Buffer.from(encoded.slice(0, 72), "base64");
+  expect([header.readInt32LE(18), header.readInt32LE(22)]).toEqual([
+    2064, 1536,
+  ]);
   expect(fs.getNode(pic.id).size).toBeGreaterThan(0);
   expect(paint.querySelector(".title-text").textContent).toBe("pic - Paint");
   // The save drew the folder again behind Paint. When Paint closes, the
