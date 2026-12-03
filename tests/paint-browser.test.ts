@@ -161,10 +161,35 @@ test("Paint draws and saves a high-density new picture without enlarging its wor
   expect([h.canvas.width, h.canvas.height]).toEqual([8, 6]);
   expect([h.canvas.style.width, h.canvas.style.height]).toEqual(["8px", "6px"]);
 });
-test("Paint reports oversized imports, resize and stretch without changing the picture", async () => {
+test("Paint reopens a high-density save at its previous display scale", async () => {
+  const h = await setup([2064, 1536]);
+  await h.command("save");
+  const { paintDensity } = h.writes[0][3];
+  expect(paintDensity).toBe(4);
+  h.context.openFile = async () => ({
+    id: "hires",
+    name: "hires.bmp",
+    content: h.writes[0][2],
+    paintDensity,
+  });
+  await h.command("open");
+  expect([h.canvas.width, h.canvas.height]).toEqual([2064, 1536]);
+  expect([h.canvas.style.width, h.canvas.style.height]).toEqual([
+    "516px",
+    "384px",
+  ]);
+});
+test("Paint still opens existing pictures larger than its high-density edit limit", async () => {
   const h = await setup([4096, 4096]);
   await h.command("open");
-  expect(h.messages.at(-1)[1]).toContain("no more than 8,847,360 pixels");
+  expect([h.canvas.width, h.canvas.height]).toEqual([4096, 4096]);
+  expect([h.canvas.style.width, h.canvas.style.height]).toEqual([
+    "4096px",
+    "4096px",
+  ]);
+});
+test("Paint rejects oversized high-density resize and stretch without changing the picture", async () => {
+  const h = await setup();
   await h.command("attributes");
   h.s.document.querySelector('[name="width"]').value = "4096";
   h.s.document.querySelector('[name="height"]').value = "4096";
@@ -212,12 +237,16 @@ test("Paint saves new and existing pictures, protects unsaved edits and reports 
   expect(h.titles.at(-1)).toBe("drawing - Paint");
   // Save As finds the file when it writes, and the Replace answer is the
   // only check, like Notepad's.
-  expect(h.writes[0][3]).toEqual({ contentEncoding: "data-url" });
+  expect(h.writes[0][3]).toEqual({
+    contentEncoding: "data-url",
+    paintDensity: 4,
+  });
   await h.command("save");
   expect(h.writes[1][0]).toBe("saved");
   expect(h.writes[1][2]).toEqual({
     expectedContent: h.writes[0][2],
     contentEncoding: "data-url",
+    paintDensity: 4,
   });
   await h.command("wallpaper-tiled");
   await h.command("wallpaper-centered");
@@ -238,7 +267,10 @@ test("Paint saves new and existing pictures, protects unsaved edits and reports 
   expect(h.writes[2][1]).toBe("other.png");
   // Save As onto the open picture writes it as it is now. Only Save checks
   // that another window did not change it.
-  expect(h.writes[2][3]).toEqual({ contentEncoding: "data-url" });
+  expect(h.writes[2][3]).toEqual({
+    contentEncoding: "data-url",
+    paintDensity: 4,
+  });
   h.context.setFileContent = async () => {
     throw new Error("Document changed elsewhere");
   };

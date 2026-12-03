@@ -1,5 +1,5 @@
 import { createPaintHistory } from "./history.js";
-import { canAllocatePicture } from "./canvas-size.js";
+import { canAllocatePicture, isPictureSize } from "./canvas-size.js";
 
 const copyImage = (context) =>
   context.getImageData(0, 0, context.canvas.width, context.canvas.height);
@@ -51,7 +51,7 @@ const drawRoundedRect = (context, x, y, width, height, density) => {
 
 export const createCanvasEngine = ({ canvas, frame, onChange, onPosition }) => {
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  const history = createPaintHistory();
+  let history = createPaintHistory(3, Infinity);
   let tool = "pencil";
   let primary = "#000000";
   let secondary = "#ffffff";
@@ -487,7 +487,7 @@ export const createCanvasEngine = ({ canvas, frame, onChange, onPosition }) => {
     frame.querySelector(".paint-text-editor")?.remove();
     zoom = 1;
     density = nextDensity;
-    history.clear();
+    history = createPaintHistory(3, nextDensity === 1 ? Infinity : undefined);
     resizeBitmap(width, height);
   };
 
@@ -513,9 +513,12 @@ export const createCanvasEngine = ({ canvas, frame, onChange, onPosition }) => {
     get image() {
       return copyImage(context);
     },
-    replace(image) {
-      if (!canAllocatePicture(image.width, image.height)) return false;
-      resetView(1, image.width, image.height);
+    get density() {
+      return density;
+    },
+    replace(image, { density = 1 } = {}) {
+      if (!isPictureSize(image.width, image.height)) return false;
+      resetView(density, image.width, image.height);
       context.putImageData(image, 0, 0);
       return true;
     },
@@ -550,7 +553,8 @@ export const createCanvasEngine = ({ canvas, frame, onChange, onPosition }) => {
       changed();
     },
     resize(width, height) {
-      if (!canAllocatePicture(width, height)) return false;
+      if (!isPictureSize(width, height)) return false;
+      if (density > 1 && !canAllocatePicture(width, height)) return false;
       if (canvas.width === width && canvas.height === height) return true;
       const before = capture();
       resizeBitmap(width, height);
@@ -584,7 +588,8 @@ export const createCanvasEngine = ({ canvas, frame, onChange, onPosition }) => {
         width = Math.max(1, Math.round((width * horizontalStretch) / 100));
         height = Math.max(1, Math.round((height * verticalStretch) / 100));
       }
-      if (!canAllocatePicture(width, height)) return false;
+      if (!isPictureSize(width, height)) return false;
+      if (density > 1 && !canAllocatePicture(width, height)) return false;
       capture();
       const source = document.createElement("canvas");
       source.width = canvas.width;

@@ -3,7 +3,7 @@ import { defineApplication } from "../core/application.js";
 import { showXPAboutDialog } from "../core/about-dialog.js";
 import { wireMenuBar } from "../core/menu-bar.js";
 import { createCanvasEngine } from "./canvas-engine.js";
-import { canAllocatePicture, PICTURE_SIZE_ERROR } from "./canvas-size.js";
+import { PICTURE_SIZE_ERROR } from "./canvas-size.js";
 import {
   showAttributesDialog,
   showEditColorsDialog,
@@ -244,7 +244,6 @@ const imageFromFile = async (url) => {
     image.addEventListener("error", reject, { once: true });
     image.src = url;
   });
-  if (!canAllocatePicture(image.naturalWidth, image.naturalHeight)) return null;
   const canvas = document.createElement("canvas");
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
@@ -445,11 +444,8 @@ const mountPaint = (shell, instance) => {
       if (file.size === 0) newPicture();
       else {
         const picture = await imageFromFile(shell.pictureUrl(file));
-        if (!picture) {
-          shell.showMessage("Paint", PICTURE_SIZE_ERROR);
-          return;
-        }
-        engine.replace(picture);
+        const density = file.paintDensity === NEW_DENSITY ? NEW_DENSITY : 1;
+        engine.replace(picture, { density });
         resetScroll();
       }
       fileId = file.id;
@@ -491,6 +487,10 @@ const mountPaint = (shell, instance) => {
     if (!destination) return false;
     try {
       const revisionToSave = editRevision;
+      const options = {
+        contentEncoding: "data-url",
+        paintDensity: engine.density === NEW_DENSITY ? NEW_DENSITY : undefined,
+      };
       const content = await encodeCanvas(canvas, destination.name);
       // Save writes the open picture, and stops if another window changed
       // it. Save As finds the file again when Paint writes, after the
@@ -498,14 +498,14 @@ const mountPaint = (shell, instance) => {
       // file the user agreed to replace.
       const file = destination.inPlace
         ? await shell.setFileContent(fileId, content, {
+            ...options,
             expectedContent: savedContent,
-            contentEncoding: "data-url",
           })
         : await shell.writeFile(
             destination.parentId,
             destination.name,
             content,
-            { contentEncoding: "data-url" },
+            options,
           );
       fileId = file.id;
       fileName = file.name;
