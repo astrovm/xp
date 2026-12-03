@@ -648,6 +648,8 @@
       node.contentEncoding = options.contentEncoding ?? "text";
       if (options.originalTextDataUrl)
         node.originalTextDataUrl = options.originalTextDataUrl;
+      if (options.paintDensity !== undefined)
+        node.paintDensity = options.paintDensity;
       node.size = Number.isFinite(options.size)
         ? options.size
         : contentSize(node);
@@ -850,6 +852,7 @@
       expectedContent,
       contentEncoding = "text",
       keepOriginalTextIfUnchanged = false,
+      paintDensity,
     } = {},
   ) => {
     const node = requireNode(id);
@@ -875,6 +878,9 @@
       delete node.originalTextDataUrl;
     node.content = newContent;
     node.contentEncoding = contentEncoding;
+    // This view setting describes the bytes just written, not the filename.
+    if (paintDensity === undefined) delete node.paintDensity;
+    else node.paintDensity = paintDensity;
     if (!node.originalTextDataUrl) node.size = contentSize(node);
     // The new content replaces the sample picture.
     delete node.sample;

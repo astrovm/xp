@@ -1438,7 +1438,17 @@ describe("Windows XP shell", () => {
     )!;
     expect(
       attributes.querySelector<HTMLInputElement>('[name="width"]')!.value,
-    ).toBe("516");
+    ).toBe("2064");
+    expect(
+      attributes.querySelector<HTMLInputElement>('[name="height"]')!.value,
+    ).toBe("1536");
+    const canvas = paintWindow.querySelector<HTMLCanvasElement>(
+      "canvas.paint-canvas",
+    )!;
+    expect([canvas.style.width, canvas.style.height]).toEqual([
+      "516px",
+      "384px",
+    ]);
     attributes
       .querySelectorAll<HTMLButtonElement>(".dlg-buttons button")[1]
       .click();

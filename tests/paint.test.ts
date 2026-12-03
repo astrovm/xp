@@ -90,33 +90,93 @@ describe("Paint", () => {
         "image/png",
       ]);
     });
+
+    test("keeps BMP bytes on browsers without native base64 encoding", async () => {
+      const width = 128,
+        height = 100;
+      const pixels = new Uint8ClampedArray(width * height * 4).map(
+        (_, i) => i % 256,
+      );
+      const canvas = {
+        width,
+        height,
+        getContext: () => ({
+          getImageData: () => ({ width, height, data: pixels }),
+        }),
+      };
+      const native = Object.getOwnPropertyDescriptor(
+        Uint8Array.prototype,
+        "toBase64",
+      );
+      const expected = await encodeCanvas(canvas, "drawing.bmp");
+      try {
+        Object.defineProperty(Uint8Array.prototype, "toBase64", {
+          configurable: true,
+          value: undefined,
+        });
+        expect(await encodeCanvas(canvas, "drawing.bmp")).toBe(expected);
+      } finally {
+        if (native)
+          Object.defineProperty(Uint8Array.prototype, "toBase64", native);
+        else delete Uint8Array.prototype.toBase64;
+      }
+    });
   });
 
   describe("history", () => {
     test("restores actual canvas states through undo and repeat", () => {
       const history = createPaintHistory(3);
-      history.capture(1);
-      history.capture(2);
-      expect(history.undo(3)).toBe(2);
-      expect(history.undo(2)).toBe(1);
-      expect(history.redo(1)).toBe(2);
+      const [one, two, three] = [1, 2, 3].map((width) => ({
+        width,
+        data: new Uint8ClampedArray(width * 4),
+      }));
+      history.capture(one);
+      history.capture(two);
+      expect(history.undo(three)).toBe(two);
+      expect(history.undo(two)).toBe(one);
+      expect(history.redo(one)).toBe(two);
     });
 
     test("keeps the three undo levels supported by XP Paint", () => {
       const history = createPaintHistory();
-      for (const state of [1, 2, 3, 4]) history.capture(state);
-      expect(history.undo(5)).toBe(4);
-      expect(history.undo(4)).toBe(3);
-      expect(history.undo(3)).toBe(2);
-      expect(history.undo(2)).toBeNull();
+      const states = [1, 2, 3, 4, 5].map((width) => ({
+        width,
+        data: new Uint8ClampedArray(width * 4),
+      }));
+      for (const state of states.slice(0, 4)) history.capture(state);
+      expect(history.undo(states[4])).toBe(states[3]);
+      expect(history.undo(states[3])).toBe(states[2]);
+      expect(history.undo(states[2])).toBe(states[1]);
+      expect(history.undo(states[1])).toBeNull();
     });
 
     test("clears undo and repeat when a picture is opened or created", () => {
       const history = createPaintHistory(3);
-      history.capture(1);
+      const image = { width: 1, data: new Uint8ClampedArray(4) };
+      history.capture(image);
       history.clear();
-      expect(history.undo(2)).toBeNull();
-      expect(history.redo(2)).toBeNull();
+      expect(history.undo(image)).toBeNull();
+      expect(history.redo(image)).toBeNull();
+    });
+
+    test("caps undo and repeat together based on bitmap bytes", () => {
+      const history = createPaintHistory(3, 16);
+      const small = { data: new Uint8ClampedArray(4) };
+      const medium = { data: new Uint8ClampedArray(8) };
+      const large = { data: new Uint8ClampedArray(12) };
+      history.capture(small);
+      history.capture(medium);
+      expect(history.undo(large)).toBe(medium);
+      expect(history.undo(medium)).toBe(small);
+      // The newest repeat still fits but the farther repeat does not.
+      expect(history.redo(small)).toBe(medium);
+      expect(history.canRedo).toBeFalse();
+      expect(history.undo(medium)).toBe(small);
+      history.clear();
+      history.capture(medium);
+      history.capture(large);
+      expect(history.undo(small)).toBe(large);
+      expect(history.canUndo).toBeFalse();
     });
   });
 });

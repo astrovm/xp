@@ -59,6 +59,43 @@ const request = (req) =>
   });
 
 describe("filesystem persistence", () => {
+  test("Paint view scale follows saved bytes across copy, reopen and replacement", async () => {
+    const indexedDB = new IDBFactory();
+    const localStorage = storage();
+    const { fs, operations } = tabWithOperations(indexedDB, localStorage);
+    await fs.ready;
+    const original = "data:image/png;base64,AA==";
+    const changed = "data:image/png;base64,AQ==";
+    const options = { contentEncoding: "data-url", paintDensity: 4 };
+    const picture = await operations.writeFile(
+      fs.MY_PICTURES,
+      "Picture.png",
+      original,
+      options,
+    );
+    const copy = await fs.copy(picture.id, fs.DESKTOP);
+    await operations.writeFile(fs.MY_PICTURES, picture.name, changed, options);
+    fs.close();
+
+    const reopened = tab(indexedDB, localStorage);
+    await reopened.ready;
+    expect(reopened.getNode(picture.id)).toMatchObject({
+      content: changed,
+      size: 1,
+      paintDensity: 4,
+    });
+    expect(reopened.getNode(copy.id)).toMatchObject({
+      content: original,
+      size: 1,
+      paintDensity: 4,
+    });
+    await reopened.setContent(picture.id, original, {
+      contentEncoding: "data-url",
+    });
+    expect(reopened.getNode(picture.id).paintDensity).toBeUndefined();
+    reopened.close();
+  });
+
   test("migrates existing documents once and saves individual records without writing localStorage", async () => {
     const localStorage = storage();
     const oldContext = createContext({

@@ -433,17 +433,29 @@
   // its content, and a file that took the name meanwhile gets the new
   // content. The file keeps the case of its name, like Windows. Like XP,
   // the Replace answer is the check: the file is written as it is now.
-  const writeFile = (parentId, name, content, { contentEncoding } = {}) =>
+  const writeFile = (
+    parentId,
+    name,
+    content,
+    { contentEncoding, paintDensity } = {},
+  ) =>
     fs.transaction(() => {
       assertWritableFolder(parentId);
       const existing = fs.findChild(parentId, name);
       if (!existing)
-        return fs.createFile(parentId, name, { content, contentEncoding });
+        return fs.createFile(parentId, name, {
+          content,
+          contentEncoding,
+          paintDensity,
+        });
       if (existing.type !== "file")
         throw new Error(
           `Cannot create the ${name} file. A folder with the name you specified already exists. Specify a different file name.`,
         );
-      return fs.setContent(existing.id, content, { contentEncoding });
+      return fs.setContent(existing.id, content, {
+        contentEncoding,
+        paintDensity,
+      });
     });
 
   // Items dragged away leave a cut clipboard, so a later Paste never moves

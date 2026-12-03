@@ -1,4 +1,8 @@
 const bytesToDataUrl = (bytes, type) => {
+  // On browsers that support it, encode the large bitmap without
+  // building an intermediate JavaScript binary string.
+  if (typeof bytes.toBase64 === "function")
+    return `data:${type};base64,${bytes.toBase64()}`;
   let binary = "";
   const chunkSize = 0x8000;
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {
