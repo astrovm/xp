@@ -125,7 +125,6 @@ export const createCanvasEngine = ({ canvas, frame, onChange, onPosition }) => {
     updateView();
   };
   const restore = (image) => {
-    if (!image) return false;
     if (canvas.width !== image.width || canvas.height !== image.height) {
       resizeBitmap(image.width, image.height);
     } else clearGesture();

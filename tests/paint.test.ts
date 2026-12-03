@@ -90,6 +90,37 @@ describe("Paint", () => {
         "image/png",
       ]);
     });
+
+    test("keeps BMP bytes on browsers without native base64 encoding", async () => {
+      const width = 128,
+        height = 100;
+      const pixels = new Uint8ClampedArray(width * height * 4).map(
+        (_, i) => i % 256,
+      );
+      const canvas = {
+        width,
+        height,
+        getContext: () => ({
+          getImageData: () => ({ width, height, data: pixels }),
+        }),
+      };
+      const native = Object.getOwnPropertyDescriptor(
+        Uint8Array.prototype,
+        "toBase64",
+      );
+      const expected = await encodeCanvas(canvas, "drawing.bmp");
+      try {
+        Object.defineProperty(Uint8Array.prototype, "toBase64", {
+          configurable: true,
+          value: undefined,
+        });
+        expect(await encodeCanvas(canvas, "drawing.bmp")).toBe(expected);
+      } finally {
+        if (native)
+          Object.defineProperty(Uint8Array.prototype, "toBase64", native);
+        else delete Uint8Array.prototype.toBase64;
+      }
+    });
   });
 
   describe("history", () => {
@@ -141,6 +172,11 @@ describe("Paint", () => {
       expect(history.redo(small)).toBe(medium);
       expect(history.canRedo).toBeFalse();
       expect(history.undo(medium)).toBe(small);
+      history.clear();
+      history.capture(medium);
+      history.capture(large);
+      expect(history.undo(small)).toBe(large);
+      expect(history.canUndo).toBeFalse();
     });
   });
 });

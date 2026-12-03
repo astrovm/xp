@@ -210,6 +210,10 @@ test("density stays fixed across zoom, resize and history until a picture is ope
   expect(h.canvas.style.width).toBe("16px");
   expect(h.frame.querySelector(".paint-selection").style.width).toBe("16px");
   expect(e.image.data).toEqual(original);
+  h.pointer("pointerdown", 0, 0);
+  expect(h.canvas.style.width).toBe("8px");
+  expect(h.frame.querySelector(".paint-selection").style.width).toBe("8px");
+  h.pointer("pointerdown", 0, 0);
   expect(e.resize(35, 21)).toBeTrue();
   expect(h.canvas.style.width).toBe("17.5px");
   expect(h.frame.querySelector(".paint-selection")).toBeNull();
@@ -250,6 +254,7 @@ test("selection and paste use exact bitmap pixels, including across picture dens
 test("oversized and non-integer dimensions do not allocate a picture or edit history", () => {
   const h = setup();
   const e = h.engine;
+  expect(e.reset(0, 24, { density: 4 })).toBeFalse();
   e.reset(32, 24, { density: 4 });
   for (const [width, height] of [
     [0, 1],
@@ -263,12 +268,64 @@ test("oversized and non-integer dimensions do not allocate a picture or edit his
   }
   expect(e.resize(4097, 1)).toBeFalse();
   expect(e.resize(4096, 2161)).toBeFalse();
-  for (const horizontalStretch of [0, -100, Infinity, 1e8, NaN])
+  for (const horizontalStretch of [
+    0,
+    -100,
+    Infinity,
+    1e8,
+    NaN,
+    Number.MAX_VALUE,
+  ])
     expect(
       e.transform({ horizontalStretch, verticalStretch: 100 }),
     ).toBeFalse();
   expect(e.undo()).toBeFalse();
   expect([h.canvas.width, h.canvas.height]).toEqual([32, 24]);
+});
+test("unchanged size does not add history, but changing only height does", () => {
+  const h = setup();
+  const e = h.engine;
+  e.reset(8, 6);
+  expect(e.resize(8, 6)).toBeTrue();
+  expect(e.undo()).toBeFalse();
+  expect(e.resize(8, 5)).toBeTrue();
+  expect([h.canvas.width, h.canvas.height]).toEqual([8, 5]);
+  expect(e.undo()).toBeTrue();
+  expect([h.canvas.width, h.canvas.height]).toEqual([8, 6]);
+});
+test("horizontal and vertical pencil strokes remain one display pixel wide", () => {
+  const h = setup();
+  const e = h.engine;
+  e.reset(32, 24, { density: 4 });
+  e.setTool("pencil");
+  h.pointer("pointerdown", 1, 1);
+  h.pointer("pointermove", 5, 1);
+  h.pointer("pointermove", 5, 4);
+  h.pointer("pointercancel", 0, 0);
+  const pixels = e.image.data;
+  const pixel = (x, y) => pixels[(y * 32 + x) * 4];
+  expect([pixel(10, 4), pixel(20, 10), pixel(20, 16)]).toEqual([0, 0, 0]);
+  expect([pixel(10, 2), pixel(18, 10), pixel(0, 0)]).toEqual([255, 255, 255]);
+});
+test("clicking a selection leaves it alone and dragging it off the bitmap removes it", () => {
+  const h = setup();
+  const e = h.engine;
+  e.reset(8, 6);
+  e.fill("#abcdef");
+  h.draw("rect-select");
+  const edits = h.changes.length;
+  h.pointer("pointerdown", 1, 1);
+  h.pointer("pointerup", 1, 1);
+  expect(h.changes.length).toBe(edits);
+  expect(h.frame.querySelector(".paint-selection").style.left).toBe("1px");
+  h.pointer("pointerdown", 1, 1);
+  h.pointer("pointermove", 8, 1);
+  h.pointer("pointerup", 8, 1);
+  expect(h.frame.querySelector(".paint-selection")).toBeNull();
+  expect(h.changes.length).toBe(edits + 1);
+  expect(e.image.data[(1 * 8 + 1) * 4]).toBe(255);
+  expect(e.undo()).toBeTrue();
+  expect(e.image.data[(1 * 8 + 1) * 4]).toBe(0xab);
 });
 test("flood fill, color picking, inversion, undo and redo preserve pixels", () => {
   const h = setup(),

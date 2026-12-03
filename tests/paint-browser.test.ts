@@ -160,6 +160,8 @@ test("Paint draws and saves a high-density new picture without enlarging its wor
   await h.command("open");
   expect([h.canvas.width, h.canvas.height]).toEqual([8, 6]);
   expect([h.canvas.style.width, h.canvas.style.height]).toEqual(["8px", "6px"]);
+  await h.command("save");
+  expect(h.writes.at(-1)[2].paintDensity).toBeUndefined();
 });
 test("Paint reopens a high-density save at its previous display scale", async () => {
   const h = await setup([2064, 1536]);
