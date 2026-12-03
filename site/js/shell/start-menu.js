@@ -95,6 +95,10 @@ const openAboutWindows = ({
 } = {}) => {
   const dialog = XPDialogs.createDialog({ title: `About ${application}` });
   dialog.el.classList.add("about-windows-dialog");
+  const aviNotice =
+    application === "Windows"
+      ? '<br><a href="/vendor/ffmpeg/source.html" target="_blank" rel="noreferrer">AVI thumbnails use FFmpeg (LGPL 2.1+)</a>'
+      : "";
   dialog.body.innerHTML = `
     <img class="about-windows-banner" src="assets/xp/AboutWindows.png" alt="Microsoft Windows XP Professional">
     ${icon && `<img class="about-windows-icon" src="${icon}" alt="">`}
@@ -103,7 +107,7 @@ const openAboutWindows = ({
       <p>This product is licensed under the terms of the <a href="https://www.microsoft.com/useterms/" target="_blank" rel="noreferrer">End-User<br>License Agreement</a> to:</p>
       <p class="about-windows-user">${fs.USER_NAME}</p>
       <hr>
-      <p>Physical memory available to Windows:&nbsp;&nbsp; 523,696 KB</p>
+      <p>Physical memory available to Windows:&nbsp;&nbsp; 523,696 KB${aviNotice}</p>
     </div>
   `;
   XPDialogs.addButtonRow(dialog, [

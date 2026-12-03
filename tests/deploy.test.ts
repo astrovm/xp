@@ -876,6 +876,9 @@ describe("atomic build", () => {
       [client]: await Bun.file(
         new URL(`../site/${client}`, import.meta.url),
       ).text(),
+      "apps/core/preview-worker-client.js": await Bun.file(
+        new URL("../site/apps/core/preview-worker-client.js", import.meta.url),
+      ).text(),
       [worker]: await Bun.file(
         new URL(`../site/${worker}`, import.meta.url),
       ).text(),
@@ -923,6 +926,106 @@ describe("atomic build", () => {
       "Could not bundle TIFF preview worker",
     );
     expect(await Bun.file(join(outputDir, builtWorker)).exists()).toBeTrue();
+  });
+
+  test("the hashed offline AVI worker loads its hashed Wasm and decodes MP42", async () => {
+    const project = await makeTemporaryDirectory();
+    const sourceDir = join(project, "site");
+    const outputDir = join(project, "dist");
+    await makeSource(sourceDir);
+    await symlink(
+      join(import.meta.dir, "../node_modules"),
+      join(project, "node_modules"),
+      "dir",
+    );
+    const paths = [
+      "apps/core/avi-preview-client.js",
+      "apps/core/preview-worker-client.js",
+      "apps/core/avi-preview-worker.js",
+      "apps/core/avi-preview.js",
+      "apps/core/preview-png.js",
+      "js/shell/start-menu.js",
+      "vendor/ffmpeg/avi-preview.wasm",
+      "vendor/ffmpeg/source.html",
+      "vendor/ffmpeg/avi-preview.c",
+      "vendor/ffmpeg/build-avi-preview.sh",
+    ];
+    const sourceArchive = "vendor/ffmpeg/ffmpeg-9.1.tar.xz";
+    await writeFiles(sourceDir, {
+      "apps/index.js":
+        'export { createAviPreviewDecoder } from "./core/avi-preview-client.js";',
+      [sourceArchive]: "FFmpeg source archive",
+      ...Object.fromEntries(
+        await Promise.all(
+          paths.map(async (path) => [
+            path,
+            new Uint8Array(
+              await Bun.file(
+                new URL(`../site/${path}`, import.meta.url),
+              ).arrayBuffer(),
+            ),
+          ]),
+        ),
+      ),
+    });
+    await build({
+      sourceDir,
+      outputDir,
+      version: "26.07.28-abcdef0",
+      installRuffle: async (jsDir: string) => writeFiles(jsDir, ruffleRuntime),
+    });
+    const files = await fileSnapshot(outputDir);
+    const find = (pattern: RegExp) => {
+      const path = [...files.keys()].find((name) => pattern.test(name));
+      if (!path) throw new Error(`Missing release file matching ${pattern}`);
+      return path;
+    };
+    const clientPath = find(/^apps\/core\/avi-preview-client\.\w+\.js$/);
+    const workerPath = find(/^apps\/core\/avi-preview-worker\.\w+\.js$/);
+    const wasmPath = find(/^vendor\/ffmpeg\.[a-f0-9]{16}\/avi-preview\.wasm$/);
+    expect(files.get(clientPath)?.toString()).toContain(
+      `"./${basename(workerPath)}"`,
+    );
+    expect(files.get(workerPath)?.toString()).toContain(`"../../${wasmPath}"`);
+    const packagePath = dirname(wasmPath);
+    const archivePath = `${packagePath}/ffmpeg-9.1.tar.xz`;
+    const noticesPath = `${packagePath}/source.html`;
+    const notices = files.get(noticesPath)?.toString();
+    const menuPath = find(/^js\/shell\/start-menu\.\w+\.js$/);
+    expect(files.get(menuPath)?.toString()).toContain(`href="/${noticesPath}"`);
+    for (const name of [
+      "ffmpeg-9.1.tar.xz",
+      "avi-preview.c",
+      "build-avi-preview.sh",
+    ]) {
+      expect(files.has(`${packagePath}/${name}`)).toBeTrue();
+      expect(notices).toContain(`href="./${name}" download="${name}"`);
+    }
+    const manifest = files.get("sw.26.07.28-abcdef0.js")?.toString();
+    for (const path of [clientPath, workerPath, wasmPath]) {
+      expect(manifest).toContain(path);
+    }
+    expect(manifest).not.toContain(archivePath);
+    await validatePrecacheIntegrity(outputDir);
+
+    const encoded = Buffer.from(
+      await Bun.file(
+        new URL("./fixtures/mp42-red.avi", import.meta.url),
+      ).arrayBuffer(),
+    ).toString("base64");
+    // A file URL models a release with zero network access. The real worker
+    // must resolve and load its adjacent hashed assets to answer.
+    const worker = new Worker(join(outputDir, workerPath), { type: "module" });
+    try {
+      const png = await new Promise<string | null>((resolve, reject) => {
+        worker.onmessage = ({ data }) => resolve(data);
+        worker.onerror = ({ message }) => reject(new Error(message));
+        worker.postMessage(`data:video/x-msvideo;base64,${encoded}`);
+      });
+      expect(png).toStartWith("data:image/png;base64,");
+    } finally {
+      worker.terminate();
+    }
   });
 
   test("preserves previous output after a failed build", async () => {

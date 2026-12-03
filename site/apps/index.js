@@ -3,6 +3,7 @@ import { accessoryApplications } from "./catalog/accessories.js";
 import { systemToolApplications } from "./catalog/system-tools.js";
 import { systemApplications } from "./catalog/system-applications.js";
 import { createApplicationRegistry } from "./core/registry.js";
+import { createAviPreviewDecoder } from "./core/avi-preview-client.js";
 import { createTiffPreviewDecoder } from "./core/tiff-preview-client.js";
 import { pictureViewerApplication } from "./picture-viewer/index.js";
 import { applicationMetadata as paintMetadata } from "./paint/metadata.js";
@@ -64,5 +65,6 @@ export const applicationRegistry = createApplicationRegistry([
   pinballApplication,
 ]);
 
+window.XPDialogs.setAviPreviewDecoder(createAviPreviewDecoder());
 window.XPDialogs.setTiffPreviewDecoder(createTiffPreviewDecoder());
 window.AstroShellApplications.install(applicationRegistry);
