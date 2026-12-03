@@ -1682,6 +1682,40 @@ test("Explorer shows the TIFF file icon when workers are unavailable", async () 
   expect(h.item(win, png.id).querySelector(".thumbnail-picture").src).toBe(ART);
 });
 
+test("Explorer keeps the AVI file icon when no decoder can handle its source", async () => {
+  const h = await openShell();
+  const folder = h.fs.createFolder(h.fs.MY_PICTURES, "Videos");
+  const source = "data:video/x-msvideo;base64,UklGRgQAAABBVkkg";
+  const movie = h.fs.createFile(folder.id, "movie.avi", {
+    content: source,
+    contentEncoding: "data-url",
+  });
+  h.s.window.XPDialogs.setAviPreviewDecoder(undefined);
+  await h.open(folder.id);
+  const icon = (file) =>
+    h.item(h.explorer(), file.id).querySelector(".explorer-item-icon img");
+  expect(icon(movie).src).toEndWith("/GenericFile.png");
+  expect(icon(movie).classList.contains("thumbnail-picture")).toBeFalse();
+
+  const invalid = h.fs.createFolder(h.fs.MY_PICTURES, "Invalid videos");
+  const text = h.fs.createFile(invalid.id, "text.avi", { content: source });
+  const external = h.fs.createFile(invalid.id, "external.avi", {
+    content: "file:///movie.avi",
+    contentEncoding: "data-url",
+  });
+  const requests = [];
+  h.s.window.XPDialogs.setAviPreviewDecoder(async (input) => {
+    requests.push(input);
+    return ART;
+  });
+  await h.open(invalid.id);
+  expect(requests).toEqual([]);
+  for (const file of [text, external]) {
+    expect(icon(file).src).toEndWith("/GenericFile.png");
+    expect(icon(file).classList.contains("thumbnail-picture")).toBeFalse();
+  }
+});
+
 test("Explorer thumbnails decode the XP MP42 fixture without changing the download", async () => {
   const fixture = Buffer.from(
     await Bun.file(
@@ -1774,6 +1808,14 @@ test("Explorer thumbnails decode the XP MP42 fixture without changing the downlo
     await flushShell();
     expect(downloads).toHaveLength(1);
     expect(Buffer.from(await downloads[0].arrayBuffer())).toEqual(fixture);
+
+    const preview = item.querySelector(".thumbnail-picture");
+    preview.dispatchEvent(new window.Event("error"));
+    expect(item.querySelector(".thumbnail-picture")).toBeNull();
+    expect(item.querySelector(".explorer-item-icon img").src).toEndWith(
+      "/GenericFile.png",
+    );
+    expect(h.fs.getNode(movie.id).content).toBe(original);
   } finally {
     for (const { worker } of workers) worker.terminate();
   }
