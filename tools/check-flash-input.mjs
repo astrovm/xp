@@ -2,77 +2,12 @@
 // endpoint: bun tools/check-flash-input.mjs http://127.0.0.1:8000 http://127.0.0.1:9222
 import { setTimeout as delay } from "node:timers/promises";
 
+import { openChromePage } from "./chrome-page.mjs";
+
 const site = process.argv[2] || "http://127.0.0.1:8000";
 const endpoint = process.argv[3] || "http://127.0.0.1:9222";
-let target;
-let socket;
+const { send, evaluate, waitFor, close } = await openChromePage(endpoint);
 try {
-  target = await fetch(`${endpoint}/json/new?about:blank`, {
-    method: "PUT",
-  }).then((response) => response.json());
-  socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error("Chrome WebSocket connection timed out")),
-      15000,
-    );
-    socket.addEventListener(
-      "open",
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-    socket.addEventListener(
-      "error",
-      () => {
-        clearTimeout(timer);
-        reject(new Error("Chrome WebSocket connection failed"));
-      },
-      { once: true },
-    );
-  });
-  let nextId = 0;
-  const pending = new Map();
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data));
-    if (!message.id) return;
-    const request = pending.get(message.id);
-    if (!request) return;
-    pending.delete(message.id);
-    clearTimeout(request.timer);
-    if (message.error) request.reject(new Error(JSON.stringify(message.error)));
-    else request.resolve(message.result);
-  });
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++nextId;
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error(`${method} timed out`));
-      }, 15000);
-      pending.set(id, { resolve, reject, timer });
-      socket.send(JSON.stringify({ id, method, params }));
-    });
-  const evaluate = async (expression) => {
-    const response = await send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (response.exceptionDetails)
-      throw new Error(JSON.stringify(response.exceptionDetails));
-    return response.result.value;
-  };
-  const waitFor = async (expression) => {
-    for (let attempt = 0; attempt < 150; attempt++) {
-      if (await evaluate(expression)) return;
-      await delay(100);
-    }
-    throw new Error(`Page did not reach: ${expression}`);
-  };
-
   // A generated, silent SWF reports its real ActionScript mouse coordinates.
   // It contains no third-party game data and needs no Flashpoint download.
   const u16 = (value) => [value & 255, (value >> 8) & 255];
@@ -241,6 +176,5 @@ try {
     }
   }
 } finally {
-  socket?.close();
-  if (target?.id) await fetch(`${endpoint}/json/close/${target.id}`);
+  await close();
 }
