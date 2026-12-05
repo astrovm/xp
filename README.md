@@ -130,7 +130,16 @@ To check Flash mouse input in a real browser, run `scripts/check-flash-input.sh 
 
 To check Paint's scroll bars in a real browser, run `scripts/check-paint-scrollbars.sh http://127.0.0.1:8000` inside a test container with Bun and Chrome. Start the development server first. Paint draws its scroll bars with elements, so that a finger can use them. The script compares them, pixel by pixel, with the scroll bars that Chrome draws for the other windows, in each color scheme, with one and with two scroll bars, and with the mouse on each part. Give a directory as the second argument to save the pictures that differ.
 
-To check the window frames in a real browser, run `scripts/check-window-frames.sh http://127.0.0.1:8000` inside a test container with Bun and Chrome. Start the development server first. A frame is a title bar and three edges, drawn as separate parts. The script opens each program on a phone screen at a scale of 2.625, on a desktop screen, and on a desktop screen at 125%, in each color scheme, restored and maximized. It fails if the desktop shows through a frame, or if a window's face shows outside an edge. Give a directory as the second argument to save a picture of each fault. The run takes about 7 minutes.
+To check the window frames in a real browser, run `scripts/check-window-frames.sh http://127.0.0.1:8000` inside a test container with Bun and Chrome. Start the development server first. A frame is a title bar and three edges, drawn as separate parts. The script opens each program and the About Windows dialog on a phone screen at a scale of 2.625, on a desktop screen, and on a desktop screen at 125%, in each color scheme. It checks each program restored and maximized. It maximizes a program as Task Manager does, so it also maximizes a program that has no Maximize button. It fails if the desktop shows through a frame, or if a window's face shows outside an edge. Give a directory as the second argument to save a picture of each fault. The run takes about 10 minutes.
+
+The check has these limits:
+
+- It does not open a picture viewer, which needs a file, or the dialogs that a program shows after it starts. It checks a dialog that a program shows when it starts, such as Spider Solitaire's.
+- It gives the face of each Luna window an orange color, which no frame has, because Silver's frame is near to the color of Silver's face. The pictures of faults show that color.
+- At a scale that is not a whole number, Chrome draws a window up to about one device pixel away from the box that the page reports. The check then finds the window's outline in the picture. It does not check the outermost pixel of each corner there, and it does not check a pixel inside the box of another window.
+- It runs in headless Chrome. No real phone was measured.
+
+`tools/window-frame-faults.mjs` finds the faults in the pictures. `tests/window-frame-faults.test.ts` gives it pictures with known faults.
 
 The three browser checks start Chrome through `scripts/browser-check.sh` and talk to it through `tools/chrome-page.mjs`.
 

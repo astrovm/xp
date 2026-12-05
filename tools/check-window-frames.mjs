@@ -1,9 +1,12 @@
 // Check that the frame of every program window is closed.
 // A window's frame is a title bar and three edges, drawn as separate parts.
 // When one part has the wrong size, the desktop shows between the parts, or
-// the window's face shows outside an edge. This check opens each program on
-// a phone-size and a desktop-size screen, in each color scheme, restored and
-// maximized, and looks at the pixels of each window:
+// the window's face shows outside an edge. This check opens each program
+// and the About Windows dialog on a phone-size and a desktop-size screen, in
+// each color scheme. It maximizes each program as Task Manager does, also
+// one with no Maximize button. It does not open a picture viewer, which
+// needs a file, or the dialogs that a program shows later. It looks at the
+// pixels of each window:
 // - It paints the desktop in two colors. A pixel that changes is a hole. Only
 //   the round top corners of a Luna window can have holes.
 // - The outermost pixels of a Luna window's sides and bottom must not have the
@@ -20,6 +23,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
 
 import { openChromePage } from "./chrome-page.mjs";
+import { windowFaults } from "./window-frame-faults.mjs";
 
 const site = process.argv[2] || "http://127.0.0.1:8000";
 const endpoint = process.argv[3] || "http://127.0.0.1:9222";
@@ -39,22 +43,10 @@ const SCREENS = [
 ];
 const SCHEMES = ["blue", "olive", "silver", "classic"];
 const BACKDROPS = ["#ff00ff", "#00ff00"];
-// The two backdrops differ by 255 in each color. A pixel that the frame
-// covers only in part changes less, and a pixel that it covers does not
-// change.
-const HOLE_DIFFERENCE = 16;
-// The Luna caption bitmaps are transparent outside their round top corners,
-// within 5 pixels of a corner. One more pixel allows for the rounding of a
-// scaled bitmap.
-const LUNA_CORNER = 6;
-// The frame is the caption and the edges. The bands are a little larger, so
-// that they also hold the lines where the frame meets the window's content.
-const CAPTION_BAND = 32;
-const EDGE_BAND = 6;
-const FACE = [236, 233, 216];
-// The sides are checked below the caption and above the bottom edge.
-const CAPTION_HEIGHT = 30;
-const BOTTOM_HEIGHT = 4;
+// The check gives the face of each Luna window this color, which no frame
+// has. Silver's frame is near to the color of Silver's face, so the face's
+// own color does not tell them apart.
+const FACE = [255, 128, 0];
 
 const { send, evaluate, waitFor, capture, close } =
   await openChromePage(endpoint);
@@ -72,102 +64,6 @@ const windowBoxes = () =>
         left, top, right, bottom,
       };
     })`);
-
-// The faults of one window in the pictures of the screen: first and again
-// have the same backdrop, and second has the other one.
-const windowFaults = (box, scale, luna, first, second, again) => {
-  const { width, height } = first.info;
-  // Only the device pixels that the window covers completely. At a scale
-  // that is not a whole number, the browser also smooths the window's
-  // outline into the next pixel, so that pixel is not checked.
-  const smoothed = Number.isInteger(scale) ? 0 : 1;
-  const left = Math.max(0, Math.ceil(box.left * scale) + smoothed);
-  const top = Math.max(0, Math.ceil(box.top * scale) + smoothed);
-  const right = Math.min(width, Math.floor(box.right * scale) - smoothed);
-  const bottom = Math.min(height, Math.floor(box.bottom * scale) - smoothed);
-  const corner = luna && !box.maximized ? Math.ceil(LUNA_CORNER * scale) : 0;
-  const captionBand = Math.ceil(CAPTION_BAND * scale);
-  const edgeBand = Math.ceil(EDGE_BAND * scale);
-  // The number of holes and the box around them.
-  let holes = 0;
-  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -1, -1];
-  for (let y = top; y < bottom; y++)
-    for (let x = left; x < right; x++) {
-      // Only the frame: a program can draw what it likes inside.
-      if (
-        y - top >= captionBand &&
-        bottom - y > edgeBand &&
-        x - left >= edgeBand &&
-        right - x > edgeBand
-      )
-        continue;
-      const offset = (y * width + x) * 4;
-      const differs = (other) =>
-        [0, 1, 2].some(
-          (channel) =>
-            Math.abs(
-              first.data[offset + channel] - other.data[offset + channel],
-            ) > HOLE_DIFFERENCE,
-        );
-      const changed = differs(second) && !differs(again);
-      if (!changed) continue;
-      const inCorner =
-        y - top < corner && (x - left < corner || right - x <= corner);
-      if (inCorner) continue;
-      holes++;
-      minX = Math.min(minX, x - left);
-      minY = Math.min(minY, y - top);
-      maxX = Math.max(maxX, x - left);
-      maxY = Math.max(maxY, y - top);
-    }
-  const faults = [];
-  if (holes)
-    faults.push(
-      `the desktop shows through ${holes} device pixels, from ` +
-        `(${minX}, ${minY}) to (${maxX}, ${maxY}) in the window`,
-    );
-  if (!luna) return faults;
-  const isFace = (x, y) => {
-    const offset = (y * width + x) * 4;
-    return FACE.every(
-      (value, channel) => first.data[offset + channel] === value,
-    );
-  };
-  const sidesTop = top + Math.ceil(CAPTION_HEIGHT * scale);
-  const sidesBottom = bottom - Math.ceil(BOTTOM_HEIGHT * scale);
-  const edges = [
-    // An edge outside the screen has no pixels to check.
-    [
-      "left",
-      box.left >= 0,
-      (step) => [left, sidesTop + step],
-      sidesBottom - sidesTop,
-    ],
-    [
-      "right",
-      box.right * scale <= width,
-      (step) => [right - 1, sidesTop + step],
-      sidesBottom - sidesTop,
-    ],
-    [
-      "bottom",
-      box.bottom * scale <= height,
-      (step) => [left + step, bottom - 1],
-      right - left,
-    ],
-  ];
-  for (const [name, visible, at, length] of edges) {
-    if (!visible) continue;
-    let count = 0;
-    for (let step = 0; step < length; step++) if (isFace(...at(step))) count++;
-    if (count)
-      faults.push(
-        `the window's face shows outside the ${name} edge in ${count} device pixels`,
-      );
-  }
-  return faults;
-};
-
 let failed = false;
 let checked = 0;
 const checkScreen = async (screen) => {
@@ -185,7 +81,8 @@ const checkScreen = async (screen) => {
     const style = document.createElement("style");
     style.textContent =
       "#desktop { background: var(--frame-check-backdrop) !important; }" +
-      "#desktop-icons { visibility: hidden !important; }";
+      "#desktop-icons { visibility: hidden !important; }" +
+      "html { --xp-beige: rgb(${FACE.join(" ")}) !important; }";
     document.head.append(style);
   })()`);
   const setBackdrop = (color) =>
@@ -195,70 +92,117 @@ const checkScreen = async (screen) => {
   // The faults of each window now. The first backdrop is in two pictures:
   // a pixel that differs between them is part of an animation, such as
   // 3D Pinball's table, and not a hole.
-  const look = async (screen, scheme) => {
+  const look = async (scheme) => {
     const pictures = [];
     for (const color of [BACKDROPS[0], BACKDROPS[1], BACKDROPS[0]]) {
       await setBackdrop(color);
       pictures.push(await capture());
     }
     const [first, second, again] = await Promise.all(pictures.map(pixels));
-    const windows = (await windowBoxes()).map((box) => ({
+    // The taskbar covers the screen below the desktop.
+    const area = await evaluate(`(() => {
+      const { left, top, right, bottom } = document.getElementById("desktop").getBoundingClientRect();
+      return { left, top, right, bottom };
+    })()`);
+    const boxes = await windowBoxes();
+    const shownFace = await evaluate(
+      `getComputedStyle(document.body).getPropertyValue("--xp-beige").trim()`,
+    );
+    if (shownFace !== `rgb(${FACE.join(" ")})`)
+      throw new Error(`The face has the color ${shownFace} in ${scheme}.`);
+    const windows = boxes.map((box) => ({
       box,
-      faults: windowFaults(
+      faults: windowFaults({
         box,
-        screen.deviceScaleFactor,
-        scheme !== "classic",
+        area,
+        others: boxes.filter((other) => other !== box),
+        scale: screen.deviceScaleFactor,
+        luna: scheme !== "classic",
+        face: FACE,
         first,
         second,
         again,
-      ),
+      }),
     }));
     return { windows, picture: pictures[0] };
   };
-  // A picture viewer opens only with a file.
+  // True, false, or null when the window is not there.
+  const isMaximized = (selector) =>
+    evaluate(`(() => {
+      const el = [...document.querySelectorAll(${JSON.stringify(selector)})]
+        .find((el) => getComputedStyle(el).display !== "none");
+      return el ? el.classList.contains("maximized") : null;
+    })()`);
+  // Each window to check: how to open it, the selector of its element, and
+  // the id that maximizes it. A picture viewer opens only with a file, so it
+  // is not here.
   const programs = await evaluate(
     `window.XPApplicationRegistry.entries()
       .filter(([, application]) => application.kind !== "viewer")
       .map(([id, application]) => [id, application.kind])`,
   );
-  for (const [id, kind] of programs) {
-    const open = `void (${kind === "system" ? "openSystemWindow" : "openXPProgram"}(${JSON.stringify(id)}))?.catch?.(() => {})`;
+  const cases = [
+    ...programs.map(([id, kind]) => ({
+      name: id,
+      open: `void (${kind === "system" ? "openSystemWindow" : "openXPProgram"}(${JSON.stringify(id)}))?.catch?.(() => {})`,
+      selector: `.xp-window[data-game=${JSON.stringify(id)}]`,
+      windowId: id,
+    })),
+    // The one dialog with a title bar of its own size.
+    {
+      name: "About Windows",
+      open: "void openAboutWindows()",
+      selector: ".xp-window.about-windows-dialog",
+    },
+  ];
+  for (const { name: id, open, selector, windowId } of cases) {
     // The shell opens programs only after it restores the session, so ask
-    // until the window is there.
+    // until the window is there. Only the program's own window counts: when
+    // a program does not load, the shell shows a dialog in its place.
     for (let attempt = 0; attempt < 60; attempt++) {
-      if ((await windowBoxes()).length) break;
-      await evaluate(open);
+      if ((await isMaximized(selector)) !== null) break;
+      if (!(await windowBoxes()).length) await evaluate(open);
       await delay(500);
     }
-    for (const state of ["restored", "maximized"]) {
-      if (state === "maximized") {
-        const maximized = await evaluate(`(() => {
-          const button = document.querySelector(".xp-window.active > .title-bar .maximize-btn:not(:disabled)");
-          if (!button || button.closest(".xp-window").classList.contains("maximized")) return false;
-          button.click();
-          return true;
-        })()`);
-        if (!maximized) continue;
-      }
+    if ((await isMaximized(selector)) === null)
+      throw new Error(
+        `${id} did not open its window. The windows are: ${JSON.stringify(
+          (await windowBoxes()).map(({ title }) => title),
+        )}`,
+      );
+    // Task Manager can maximize each program's window, also one with no
+    // Maximize button, so each one is checked in the two states.
+    for (const state of windowId ? ["restored", "maximized"] : ["restored"]) {
+      // Spider Solitaire opens maximized.
+      if ((await isMaximized(selector)) !== (state === "maximized"))
+        await evaluate(`toggleMaximize(${JSON.stringify(windowId)})`);
+      if ((await isMaximized(selector)) !== (state === "maximized"))
+        throw new Error(`${id} is not ${state}.`);
       for (const scheme of SCHEMES) {
-        await evaluate(
-          `document.documentElement.dataset.xpAppearance = ${JSON.stringify(scheme)}`,
-        );
-        // The images of a scheme load when the page first needs them, and
-        // a window can open a moment after the shell says that it is
-        // there. So a window with a fault, or no window, gets more looks
-        // before it counts.
+        // The images of a scheme load when the page first needs them, so a
+        // window with a fault gets more looks before the fault counts. The
+        // shell can also apply its saved settings again, which brings its
+        // own scheme back, so each look sets the scheme and checks it.
+        const appearance = "document.documentElement.dataset.xpAppearance";
+        const wanted = JSON.stringify(scheme);
         let found;
+        let shown = false;
         for (let attempt = 0; attempt < 6; attempt++) {
-          found = await look(screen, scheme);
+          await evaluate(`${appearance} = ${wanted}`);
+          found = await look(scheme);
+          shown = await evaluate(`${appearance} === ${wanted}`);
           if (
+            shown &&
             found.windows.length &&
             !found.windows.some(({ faults }) => faults.length)
           )
             break;
           await delay(300);
         }
-        if (!found.windows.length) throw new Error(`${id} has no window.`);
+        if (!shown)
+          throw new Error(`The page did not keep the ${scheme} scheme.`);
+        if ((await isMaximized(selector)) !== (state === "maximized"))
+          throw new Error(`${id} did not stay ${state}.`);
         for (const { box, faults } of found.windows) {
           checked++;
           if (!faults.length) continue;
