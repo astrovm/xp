@@ -211,13 +211,22 @@ const mountMinesweeper = (context, instance) => {
   const setFace = (face) => {
     reset.dataset.face = face;
   };
+  // The window's frame around the program. A Luna window has a 30px title
+  // bar above 4px edges. A Windows Classic one has an 18px title bar inside
+  // a 3px frame.
+  const windowFrame = () =>
+    document.documentElement.dataset.xpAppearance === "classic"
+      ? { width: 6, height: 24 }
+      : { width: 8, height: 34 };
   const resizeWindow = () => {
     const owner = instance.window.el;
-    const width = level.columns * 16 + 26;
-    // Board rows plus the 30px title bar, the 21px menu, the content (12px of
-    // padding, the 43px score panel, a 6px gap and 8px of board frame) and the
-    // window's 4px bottom frame.
-    const height = level.rows * 16 + 124;
+    const frame = windowFrame();
+    // Board columns plus the content's 12px of padding and 6px of board
+    // frame.
+    const width = level.columns * 16 + 18 + frame.width;
+    // Board rows plus the 21px menu and the content: 12px of padding, the
+    // 43px score panel, a 6px gap and 8px of board frame.
+    const height = level.rows * 16 + 90 + frame.height;
     owner.style.width = `${width}px`;
     owner.style.height = `${height}px`;
     owner.style.minWidth = `${width}px`;
@@ -518,10 +527,18 @@ const mountMinesweeper = (context, instance) => {
   };
   root.addEventListener("keydown", handleKeydown);
   initialize();
+  // Like winmine.exe, the window takes its size again when the frame's size
+  // changes with the appearance.
+  const appearance = new MutationObserver(resizeWindow);
+  appearance.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-xp-appearance"],
+  });
   return {
     element: root,
     unmount() {
       stopTimer();
+      appearance.disconnect();
     },
   };
 };

@@ -37,10 +37,18 @@ Measurements were taken from pixel rows and columns of both captures.
   This comes from the theme's data, not from a VM capture: Silver's maximized
   caption bitmap is 26 pixels high and has the same 9 and 17 sizing margins
   as the others, so it has no middle rows to stretch.
+- A window with a dialog's 3px frame, such as Calculator, can be maximized
+  from Task Manager. It then goes 3px past the work area, and its caption is
+  the 26 pixels below that.
 - The parts of a frame overlap, so that no line of the desktop shows between
   them at a display scale that is not a whole number, such as 2.625 on a
   phone or 125% on a desktop. `scripts/check-window-frames.sh` checks this
-  for every program window.
+  in headless Chrome for each program window and for the About Windows
+  dialog. It does not open a picture viewer or the dialogs that a program
+  shows after it starts. No real phone was measured.
+- Minesweeper sizes its window from the frame of the current appearance: a
+  Luna frame adds 8px to the width and 34px to the height of its client area,
+  and a Windows Classic frame adds 6px and 24px.
 - The side edges are cut at extraction to the exact bitmap columns XP draws
   (four for windows, three for dialogs), so nothing is resampled. On
   high-density screens the frame, caption, and caption buttons scale by

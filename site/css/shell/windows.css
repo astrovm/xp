@@ -75,28 +75,28 @@ html[data-xp-appearance="silver"],
      drawn 1:1. On high-density screens the frame bitmaps scale by
      nearest neighbor, so each XP pixel stays a crisp block. */
   image-rendering: pixelated;
-  /* The parts of the frame overlap. When the display scale is not a whole
-     number, such as 2.625 on a phone, the browser rounds each part to device
-     pixels. Parts that only touch can then leave a line of the desktop
-     between them, and an edge bitmap can end before the window's outline.
-     So, after the two side edges:
-     - A second copy of each side edge starts below the caption's round
-       corners, under the caption.
+  /* The parts of the frame overlap. At a display scale that is not a whole
+     number, such as 2.625 on a phone, js/shell/display-scale.js zooms the
+     page to the next whole scale. The browser then places each part with a
+     small error: a box at 8px is at 7.998px. Parts that only touch can then
+     leave a line of the desktop between them, and an edge bitmap can end
+     before the window's outline. So, after the two side edges:
+     - A second copy of each side edge starts 5px down, below the caption's
+       round corners, where each pixel of the caption is opaque.
      - The face starts there too. It stays 2px inside the outline, so that
        it never shows outside an edge.
-     - Under the face, a copy of each side edge fills the outline with the
-       color of the edge's outer column. It is 8px wide, which is a whole
-       number of device pixels at each scale that is a multiple of 1/8.
+     - Under the face, a copy of each side edge, 8px wide, fills the outline
+       with the color of the edge's outer column.
      At a whole scale the caption, the edges and the face cover the copies. */
   background:
     var(--win-frame-left) left 30px / 4px calc(100% - 30px) no-repeat,
     var(--win-frame-right) right 30px / 4px calc(100% - 30px) no-repeat,
-    var(--win-frame-left) left 8px / 4px calc(100% - 8px) no-repeat,
-    var(--win-frame-right) right 8px / 4px calc(100% - 8px) no-repeat,
-    linear-gradient(var(--xp-beige), var(--xp-beige)) 2px 8px / calc(100% - 4px)
-      calc(100% - 10px) no-repeat,
-    var(--win-frame-left) left 8px / 8px calc(100% - 8px) no-repeat,
-    var(--win-frame-right) right 8px / 8px calc(100% - 8px) no-repeat;
+    var(--win-frame-left) left 5px / 4px calc(100% - 5px) no-repeat,
+    var(--win-frame-right) right 5px / 4px calc(100% - 5px) no-repeat,
+    linear-gradient(var(--xp-beige), var(--xp-beige)) 2px 5px / calc(100% - 4px)
+      calc(100% - 7px) no-repeat,
+    var(--win-frame-left) left 5px / 8px calc(100% - 5px) no-repeat,
+    var(--win-frame-right) right 5px / 8px calc(100% - 5px) no-repeat;
   box-shadow: none;
   min-width: min(340px, calc(100% - 8px));
   min-height: min(240px, calc(100% - 8px));
@@ -149,12 +149,12 @@ html[data-xp-appearance="silver"],
   background:
     var(--win-frame-left) left 29px / 3px calc(100% - 29px) no-repeat,
     var(--win-frame-right) right 29px / 3px calc(100% - 29px) no-repeat,
-    var(--win-frame-left) left 8px / 3px calc(100% - 8px) no-repeat,
-    var(--win-frame-right) right 8px / 3px calc(100% - 8px) no-repeat,
-    linear-gradient(var(--xp-beige), var(--xp-beige)) 1px 8px / calc(100% - 2px)
-      calc(100% - 9px) no-repeat,
-    var(--win-frame-left) left 8px / 8px calc(100% - 8px) no-repeat,
-    var(--win-frame-right) right 8px / 8px calc(100% - 8px) no-repeat;
+    var(--win-frame-left) left 5px / 3px calc(100% - 5px) no-repeat,
+    var(--win-frame-right) right 5px / 3px calc(100% - 5px) no-repeat,
+    linear-gradient(var(--xp-beige), var(--xp-beige)) 1px 5px / calc(100% - 2px)
+      calc(100% - 6px) no-repeat,
+    var(--win-frame-left) left 5px / 8px calc(100% - 5px) no-repeat,
+    var(--win-frame-right) right 5px / 8px calc(100% - 5px) no-repeat;
 }
 
 .xp-window.xp-dialog.active,
@@ -260,6 +260,24 @@ html[data-xp-appearance="silver"],
 .xp-window.maximized .title-bar::before,
 .xp-window.maximized .title-bar::after {
   top: 4px;
+}
+
+/* Task Manager can maximize a window that has a dialog's frame, such as
+   Calculator. Its frame is 3 pixels, so it goes 3 pixels past the work area
+   and its caption is the 26 pixels below that. */
+.xp-window.xp-dialog.maximized,
+.xp-window.dialog-frame.maximized {
+  left: -3px !important;
+  top: -3px !important;
+  width: calc(100% + 6px) !important;
+  height: calc(100% + 6px) !important;
+}
+
+.xp-window.xp-dialog.maximized > .title-bar::before,
+.xp-window.xp-dialog.maximized > .title-bar::after,
+.xp-window.dialog-frame.maximized > .title-bar::before,
+.xp-window.dialog-frame.maximized > .title-bar::after {
+  top: 3px;
 }
 
 .xp-window.active .title-bar {

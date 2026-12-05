@@ -39,25 +39,51 @@ test("only the frame's own rules set the size of a title bar", () => {
   // Paint had its own rule with no side margins and a 29px height, and
   // Minesweeper one with a 28px height. Their title bars then did not reach
   // the frame's edges, and the desktop showed between the parts.
-  const sizes = [
-    "height",
-    "min-height",
-    "margin",
-    "margin-left",
-    "margin-right",
-  ];
+  // Each property that sets a size or a margin, in its physical and its
+  // logical form.
+  const isSize = (property: string) =>
+    /^((min|max)-)?(height|width|block-size|inline-size)$|^margin(-|$)/.test(
+      property,
+    );
+  // A selector for the title bar itself, also in a state such as :hover or
+  // with one more class. Not for a part of it, such as ::before.
+  const isTitleBar = (selector: string) =>
+    /\.title-bar(\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+(\([^)]*\))?)*$/.test(
+      selector,
+    );
+  expect(
+    [
+      ".title-bar",
+      ".xp-window > .title-bar",
+      ".title-bar:hover",
+      ".title-bar.dragging",
+      ".title-bar[data-state]",
+      ".title-bar:not(.small)",
+      ".title-bar::before",
+      ".title-bar .title-text",
+      ".dialog-title-bar-row",
+    ].filter(isTitleBar),
+  ).toEqual([
+    ".title-bar",
+    ".xp-window > .title-bar",
+    ".title-bar:hover",
+    ".title-bar.dragging",
+    ".title-bar[data-state]",
+    ".title-bar:not(.small)",
+  ]);
+  expect(
+    ["height", "max-height", "margin-inline", "block-size", "top"].filter(
+      isSize,
+    ),
+  ).toEqual(["height", "max-height", "margin-inline", "block-size"]);
   const found = styleSheets.flatMap(({ path, text }) =>
     rules(text)
-      .filter(({ selectors }) =>
-        selectors.some((selector) => selector.endsWith(".title-bar")),
-      )
+      .filter(({ selectors }) => selectors.some(isTitleBar))
       .map(({ selectors, declarations }) => ({
         path,
         selectors: selectors.join(", "),
         sizes: Object.fromEntries(
-          sizes
-            .filter((property) => property in declarations)
-            .map((property) => [property, declarations[property]]),
+          Object.entries(declarations).filter(([property]) => isSize(property)),
         ),
       }))
       .filter(({ sizes: set }) => Object.keys(set).length),
@@ -115,6 +141,25 @@ test("each caption bitmap has the rows that its box stretches", async () => {
   const maximizedBox =
     restoredBox -
     px(declarations(".xp-window.maximized .title-bar::before").top!);
+  // A window with a dialog's frame has a 29px title bar. Task Manager can
+  // maximize one, and then its caption box must have the fixed rows also.
+  for (const frame of [".xp-dialog", ".dialog-frame"])
+    expect(
+      px(declarations(`${frame} > .title-bar`).height!) -
+        px(
+          declarations(`.xp-window${frame}.maximized > .title-bar::before`)
+            .top!,
+        ),
+    ).toBe(fixedRows);
+  // The backing of each caption has the box of the caption.
+  for (const caption of [
+    ".xp-window.maximized .title-bar",
+    ".xp-window.xp-dialog.maximized > .title-bar",
+    ".xp-window.dialog-frame.maximized > .title-bar",
+  ])
+    expect(declarations(`${caption}::after`).top).toBe(
+      declarations(`${caption}::before`).top!,
+    );
   const height = async (name: string) =>
     (
       await sharp(
@@ -161,4 +206,19 @@ test("no caption button bitmap keeps a pixel of the theme's key color", async ()
           keyPixels++;
       expect([scheme, button, keyPixels]).toEqual([scheme, button, 0]);
     }
+});
+
+test("Windows Classic draws no part of the Luna frame", () => {
+  // The Luna caption, its backing and the bottom edge are generated parts.
+  // Windows Classic draws its frame with borders, so it hides each one.
+  const hidden = styleSheets
+    .flatMap(({ text }) => rules(text))
+    .filter(({ declarations }) => declarations.display === "none")
+    .flatMap(({ selectors }) => selectors);
+  for (const part of [
+    ".xp-window::after",
+    ".title-bar::before",
+    ".title-bar::after",
+  ])
+    expect(hidden).toContain(`html[data-xp-appearance="classic"] ${part}`);
 });
