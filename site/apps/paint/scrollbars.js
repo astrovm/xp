@@ -76,13 +76,19 @@ const createScrollbar = (shell, viewport, axis, signal) => {
     update();
   };
 
-  // One pointer at a time uses this scroll bar. The press ends when that
-  // pointer goes up or is cancelled, when its main button goes up while
-  // another button stays down (the browser then sends a move, not an up),
-  // or when the window loses the focus.
+  // One pointer at a time uses this scroll bar: while a finger holds a part,
+  // another finger's press does nothing. The press ends when its pointer
+  // goes up or is cancelled, when its main button goes up while another
+  // button stays down (the browser then sends a move, not an up), or when
+  // the window loses the focus. Returns false when the press is refused.
+  let pressedPointer = null;
   let endPress = () => {};
   const beginPress = (event, { onMove, onEnd }) => {
+    if (pressedPointer !== null && pressedPointer !== event.pointerId)
+      return false;
+    // The same pointer presses again only if its release was lost.
     endPress();
+    pressedPointer = event.pointerId;
     const mine = (other) => other.pointerId === event.pointerId;
     const moved = (moveEvent) => {
       if (!mine(moveEvent)) return;
@@ -98,6 +104,7 @@ const createScrollbar = (shell, viewport, axis, signal) => {
       window.removeEventListener("pointercancel", released);
       window.removeEventListener("blur", end);
       endPress = () => {};
+      pressedPointer = null;
       onEnd();
     };
     window.addEventListener("pointermove", moved);
@@ -105,16 +112,18 @@ const createScrollbar = (shell, viewport, axis, signal) => {
     window.addEventListener("pointercancel", released);
     window.addEventListener("blur", end);
     endPress = end;
+    return true;
   };
   // The step returns false when there is nothing more to do.
   const repeatWhileHeld = (event, step) => {
     let timer;
-    beginPress(event, {
+    const pressed = beginPress(event, {
       onEnd() {
         clearTimeout(timer);
         clearInterval(timer);
       },
     });
+    if (!pressed) return;
     if (step() === false) return endPress();
     timer = setTimeout(() => {
       timer = setInterval(() => {
@@ -169,8 +178,7 @@ const createScrollbar = (shell, viewport, axis, signal) => {
       const { maximum, travel } = metrics();
       // A thumb as long as its shaft cannot move.
       if (!travel) return;
-      thumb.classList.add("pressed");
-      beginPress(event, {
+      const pressed = beginPress(event, {
         onMove(moveEvent) {
           viewport[scrollKey] =
             startScroll +
@@ -180,6 +188,9 @@ const createScrollbar = (shell, viewport, axis, signal) => {
           thumb.classList.remove("pressed");
         },
       });
+      // After the press began, because that ends a press whose release was
+      // lost, and the end of a drag removes the class.
+      if (pressed) thumb.classList.add("pressed");
     },
     { signal },
   );

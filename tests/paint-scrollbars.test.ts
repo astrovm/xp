@@ -29,7 +29,7 @@ const rect = (element, value) => {
   element.getBoundingClientRect = () => ({ ...value });
 };
 
-function setup({ scroll = 400, client = 100 } = {}) {
+function setup({ scroll = 400, client = 100, drawn = true } = {}) {
   page = new Window();
   const frames = [];
   const observers = [];
@@ -113,7 +113,7 @@ function setup({ scroll = 400, client = 100 } = {}) {
   const render = () => {
     while (frames.length) frames.shift()();
   };
-  render();
+  if (drawn) render();
   return {
     shell,
     viewport,
@@ -301,7 +301,7 @@ describe("Paint scrollbars", () => {
     expect(h.viewport.scrollTop).toBe(16);
   });
 
-  test("a second press replaces a held arrow", () => {
+  test("a press after a lost release replaces a held arrow", () => {
     const h = setup();
     h.viewport.scrollTop = 150;
     h.pointer(h.down, "pointerdown");
@@ -376,6 +376,22 @@ describe("Paint scrollbars", () => {
     expect(h.timers.size).toBe(0);
   });
 
+  test("a held shaft never pages forward when the thumb jumps back over the pointer", () => {
+    // The 129 pixel thumb starts at 130. One page back moves it to 0, past a
+    // pointer at 129.
+    const h = setup({ scroll: 591, client: 294 });
+    rect(h.track, { top: 16, left: 0, height: 260, width: 16 });
+    h.scrollTo(296);
+    expect(h.thumb.style.top).toBe("130px");
+    h.place();
+    h.pointer(h.track, "pointerdown", 16 + 129);
+    expect(h.viewport.scrollTop).toBe(2);
+    h.place();
+    h.wait(1000);
+    expect(h.viewport.scrollTop).toBe(2);
+    expect(h.timers.size).toBe(0);
+  });
+
   test("a held shaft never pages back when the thumb jumps over the pointer", () => {
     // A 129 pixel thumb on a 260 pixel shaft. One page moves it from 0 to 130,
     // past a pointer at 129.
@@ -427,11 +443,12 @@ describe("Paint scrollbars", () => {
     expect(h.viewport.scrollTop).toBe(60);
   });
 
-  test("a second press on the thumb starts a new drag", () => {
+  test("a press after a lost release starts a new drag", () => {
     const h = setup();
     h.pointer(h.thumb, "pointerdown", 20);
     h.pointer(page, "pointermove", 50);
     h.pointer(h.thumb, "pointerdown", 50);
+    expect(h.thumb.classList.contains("pressed")).toBeTrue();
     h.pointer(page, "pointermove", 60);
     // Only the second drag moves the picture: 10 pixels of 150 are 20 of 300.
     expect(h.viewport.scrollTop).toBe(80);
@@ -470,12 +487,59 @@ describe("Paint scrollbars", () => {
   });
 
   test("a frame that waits when Paint closes does not update the bars", () => {
+    const h = setup({ drawn: false });
+    expect(h.thumb.style.height).toBe("");
+    h.dispose();
+    h.render();
+    expect(h.thumb.style.height).toBe("");
+    expect(h.shell.classList.contains("has-vertical-scrollbar")).toBeFalse();
+  });
+
+  test("a late size change after Paint closes does not update the bars", () => {
     const h = setup();
     h.thumb.style.top = "33px";
     h.dispose();
-    h.render();
     for (const observer of h.observers) observer.callback();
     expect(h.thumb.style.top).toBe("33px");
+  });
+
+  test("the first frames draw the bars", () => {
+    const h = setup({ drawn: false });
+    expect(h.thumb.style.height).toBe("");
+    h.render();
+    expect(h.thumb.style.height).toBe("50px");
+  });
+
+  test("a second finger's press on a held bar does nothing", () => {
+    const h = setup();
+    h.pointer(h.down, "pointerdown", 0, { pointerId: 7 });
+    const second = { pointerId: 8 };
+    expect(
+      h.pointer(h.up, "pointerdown", 0, second).defaultPrevented,
+    ).toBeTrue();
+    h.pointer(h.thumb, "pointerdown", 20, second);
+    h.pointer(h.track, "pointerdown", 200, second);
+    expect(h.viewport.scrollTop).toBe(16);
+    expect(h.thumb.classList.contains("pressed")).toBeFalse();
+    h.pointer(page, "pointermove", 80, second);
+    h.pointer(page, "pointerup", 80, second);
+    h.wait(300);
+    // The first finger's arrow still repeats.
+    expect(h.viewport.scrollTop).toBe(32);
+    h.pointer(page, "pointerup", 0, { pointerId: 7 });
+    // The bar is free again.
+    h.pointer(h.up, "pointerdown", 0, second);
+    expect(h.viewport.scrollTop).toBe(16);
+    h.pointer(page, "pointerup", 0, second);
+  });
+
+  test("a second finger's press on a dragged thumb does not take the drag", () => {
+    const h = setup();
+    h.pointer(h.thumb, "pointerdown", 20, { pointerId: 7 });
+    h.pointer(h.thumb, "pointerdown", 50, { pointerId: 8 });
+    h.pointer(page, "pointermove", 50, { pointerId: 7 });
+    expect(h.viewport.scrollTop).toBe(60);
+    expect(h.thumb.classList.contains("pressed")).toBeTrue();
   });
 
   test("a second finger does not move or end a drag", () => {
