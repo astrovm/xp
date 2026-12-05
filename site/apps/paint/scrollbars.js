@@ -9,8 +9,9 @@ const ARROW_STEP = 16;
 // A held arrow or shaft repeats like a held key.
 const REPEAT_DELAY = 250;
 const REPEAT_INTERVAL = 50;
+const MAIN_BUTTON = 1;
 
-const createScrollbar = (shell, viewport, axis) => {
+const createScrollbar = (shell, viewport, axis, signal) => {
   const vertical = axis === "vertical";
   const bar = document.createElement("div");
   bar.className = `paint-scrollbar ${axis}`;
@@ -44,27 +45,26 @@ const createScrollbar = (shell, viewport, axis) => {
     );
     // Whole pixels keep the thumb's edges sharp.
     const thumbLength = maximum
-      ? Math.min(
-          trackLength,
-          Math.max(
-            MINIMUM_THUMB_LENGTH,
-            Math.round(
-              (trackLength * viewport[clientSizeKey]) / viewport[scrollSizeKey],
-            ),
+      ? Math.max(
+          MINIMUM_THUMB_LENGTH,
+          Math.round(
+            (trackLength * viewport[clientSizeKey]) / viewport[scrollSizeKey],
           ),
         )
       : trackLength;
     return {
       maximum,
       thumbLength,
+      // A shaft that is too short for a thumb has none, as in XP.
+      fits: thumbLength <= trackLength,
       travel: Math.max(0, trackLength - thumbLength),
     };
   };
   const update = () => {
-    const { maximum, thumbLength, travel } = metrics();
+    const { maximum, thumbLength, travel, fits } = metrics();
     bar.hidden = maximum === 0;
     shell.classList.toggle(`has-${axis}-scrollbar`, maximum > 0);
-    thumb.hidden = maximum === 0;
+    thumb.hidden = maximum === 0 || !fits;
     const position = maximum
       ? Math.floor((travel * viewport[scrollKey]) / maximum)
       : 0;
@@ -76,93 +76,130 @@ const createScrollbar = (shell, viewport, axis) => {
     update();
   };
 
-  // One press at a time scrolls, and it repeats while the pointer stays down.
-  let stopRepeat = () => {};
-  const repeatWhileHeld = (step) => {
-    stopRepeat();
-    let timer = setTimeout(() => {
-      timer = setInterval(step, REPEAT_INTERVAL);
-    }, REPEAT_DELAY);
-    const stop = () => {
-      clearTimeout(timer);
-      clearInterval(timer);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-      stopRepeat = () => {};
+  // One pointer at a time uses this scroll bar. The press ends when that
+  // pointer goes up or is cancelled, when its main button goes up while
+  // another button stays down (the browser then sends a move, not an up),
+  // or when the window loses the focus.
+  let endPress = () => {};
+  const beginPress = (event, { onMove, onEnd }) => {
+    endPress();
+    const mine = (other) => other.pointerId === event.pointerId;
+    const moved = (moveEvent) => {
+      if (!mine(moveEvent)) return;
+      if (moveEvent.buttons & MAIN_BUTTON) onMove?.(moveEvent);
+      else end();
     };
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
-    stopRepeat = stop;
-    step();
+    const released = (upEvent) => {
+      if (mine(upEvent)) end();
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", moved);
+      window.removeEventListener("pointerup", released);
+      window.removeEventListener("pointercancel", released);
+      window.removeEventListener("blur", end);
+      endPress = () => {};
+      onEnd();
+    };
+    window.addEventListener("pointermove", moved);
+    window.addEventListener("pointerup", released);
+    window.addEventListener("pointercancel", released);
+    window.addEventListener("blur", end);
+    endPress = end;
+  };
+  // The step returns false when there is nothing more to do.
+  const repeatWhileHeld = (event, step) => {
+    let timer;
+    beginPress(event, {
+      onEnd() {
+        clearTimeout(timer);
+        clearInterval(timer);
+      },
+    });
+    if (step() === false) return endPress();
+    timer = setTimeout(() => {
+      timer = setInterval(() => {
+        if (step() === false) endPress();
+      }, REPEAT_INTERVAL);
+    }, REPEAT_DELAY);
   };
   for (const [arrow, amount] of [
     [backward, -ARROW_STEP],
     [forward, ARROW_STEP],
   ])
-    arrow.addEventListener("pointerdown", (event) => {
+    arrow.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (event.button) return;
+        event.preventDefault();
+        repeatWhileHeld(event, () => moveBy(amount));
+      },
+      { signal },
+    );
+  track.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.target === thumb || event.button) return;
+      event.preventDefault();
+      const pointer = event[coordinateKey];
+      const thumbBox = () => thumb.getBoundingClientRect();
+      // The shaft pages toward the pointer, in the direction of the press
+      // only, and stops when the thumb reaches or passes the pointer.
+      const direction =
+        thumb.hidden || pointer >= thumbBox()[positionKey] ? 1 : -1;
+      repeatWhileHeld(event, () => {
+        if (!thumb.hidden) {
+          const { [positionKey]: start, [sizeKey]: length } = thumbBox();
+          if (direction < 0 ? pointer >= start : pointer < start + length)
+            return false;
+        }
+        const before = viewport[scrollKey];
+        moveBy(direction * viewport[clientSizeKey]);
+        return viewport[scrollKey] !== before;
+      });
+    },
+    { signal },
+  );
+  thumb.addEventListener(
+    "pointerdown",
+    (event) => {
       if (event.button) return;
       event.preventDefault();
-      repeatWhileHeld(() => moveBy(amount));
-    });
-  track.addEventListener("pointerdown", (event) => {
-    if (event.target === thumb || event.button) return;
-    event.preventDefault();
-    const pointer = event[coordinateKey];
-    // The shaft pages toward the pointer and stops when the thumb is there.
-    repeatWhileHeld(() => {
-      const { [positionKey]: start, [sizeKey]: length } =
-        thumb.getBoundingClientRect();
-      if (pointer < start) moveBy(-viewport[clientSizeKey]);
-      else if (pointer >= start + length) moveBy(viewport[clientSizeKey]);
-      else stopRepeat();
-    });
-  });
-  let stopDrag = () => {};
-  thumb.addEventListener("pointerdown", (event) => {
-    if (event.button) return;
-    event.preventDefault();
-    stopDrag();
-    const startCoordinate = event[coordinateKey];
-    const startScroll = viewport[scrollKey];
-    const { maximum, travel } = metrics();
-    thumb.classList.add("pressed");
-    const onMove = (moveEvent) => {
-      viewport[scrollKey] =
-        startScroll +
-        ((moveEvent[coordinateKey] - startCoordinate) * maximum) /
-          Math.max(1, travel);
-    };
-    const stop = () => {
-      thumb.classList.remove("pressed");
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-      stopDrag = () => {};
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
-    stopDrag = stop;
-  });
-  viewport.addEventListener("scroll", update);
-  return {
-    update,
-    dispose() {
-      stopRepeat();
-      stopDrag();
+      const startCoordinate = event[coordinateKey];
+      const startScroll = viewport[scrollKey];
+      const { maximum, travel } = metrics();
+      // A thumb as long as its shaft cannot move.
+      if (!travel) return;
+      thumb.classList.add("pressed");
+      beginPress(event, {
+        onMove(moveEvent) {
+          viewport[scrollKey] =
+            startScroll +
+            ((moveEvent[coordinateKey] - startCoordinate) * maximum) / travel;
+        },
+        onEnd() {
+          thumb.classList.remove("pressed");
+        },
+      });
     },
-  };
+    { signal },
+  );
+  viewport.addEventListener("scroll", update, { signal });
+  signal.addEventListener("abort", () => endPress());
+  return update;
 };
 
 export const installPaintScrollbars = (shell, viewport, canvas) => {
-  const bars = [
-    createScrollbar(shell, viewport, "vertical"),
-    createScrollbar(shell, viewport, "horizontal"),
+  const controller = new AbortController();
+  const updates = [
+    createScrollbar(shell, viewport, "vertical", controller.signal),
+    createScrollbar(shell, viewport, "horizontal", controller.signal),
   ];
   const corner = document.createElement("div");
   corner.className = "paint-scroll-corner";
   shell.appendChild(corner);
-  const update = () => bars.forEach((bar) => bar.update());
+  const update = () => {
+    if (!controller.signal.aborted) updates.forEach((callback) => callback());
+  };
   const observer = new ResizeObserver(update);
   observer.observe(viewport);
   observer.observe(canvas);
@@ -172,6 +209,6 @@ export const installPaintScrollbars = (shell, viewport, canvas) => {
   });
   return () => {
     observer.disconnect();
-    bars.forEach((bar) => bar.dispose());
+    controller.abort();
   };
 };

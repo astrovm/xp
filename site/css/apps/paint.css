@@ -323,10 +323,12 @@
   background: #808080;
   scrollbar-width: none;
 }
-.paint-workspace-shell.has-vertical-scrollbar .paint-workspace {
+/* :where() keeps these rules weaker than the rules of .paint-bitmap-view,
+   which has no scroll bars. */
+:where(.paint-workspace-shell.has-vertical-scrollbar) .paint-workspace {
   right: var(--paint-scrollbar-size);
 }
-.paint-workspace-shell.has-horizontal-scrollbar .paint-workspace {
+:where(.paint-workspace-shell.has-horizontal-scrollbar) .paint-workspace {
   bottom: var(--paint-scrollbar-size);
 }
 .paint-workspace::-webkit-scrollbar {
@@ -695,7 +697,7 @@
   height: var(--paint-scrollbar-size);
   background: var(--xp-beige);
 }
-.paint-workspace-shell.has-vertical-scrollbar.has-horizontal-scrollbar
+:where(.paint-workspace-shell.has-vertical-scrollbar.has-horizontal-scrollbar)
   .paint-scroll-corner {
   display: block;
 }

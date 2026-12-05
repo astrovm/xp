@@ -263,9 +263,10 @@ const check = async (windowHeight) => {
       console.log(
         `${size} ${scheme} ${name} (scroll ${boxes.scroll.join(", ")}): different pixels: ${counts.join(", ")}`,
       );
-      // A mouse makes a part hot, and a pressed thumb changes too. Put the
-      // mouse on the same part of Paint and of the reference in turn.
-      if (name !== "middle") continue;
+      // A mouse makes a part hot, and a pressed part changes too. Put the
+      // mouse on the same part of Paint and of the reference in turn. An
+      // arrow is pressed only at its end of the range, where it scrolls
+      // nothing, because Chrome's arrow scrolls a different distance.
       for (const axis of Object.keys(paintAreas).slice(0, -1)) {
         const parts = await evaluate(`(() => {
           const shell = document.querySelector(".paint-workspace-shell").getBoundingClientRect();
@@ -280,10 +281,14 @@ const check = async (windowHeight) => {
           });
         })()`);
         const counts = [];
+        const statesOf = (part) => {
+          if (name === "middle")
+            return part.name === "thumb" ? ["hot", "pressed"] : ["hot"];
+          const atEnd = part === (name === "start" ? parts[0] : parts.at(-1));
+          return atEnd && part.name !== "thumb" ? ["pressed"] : [];
+        };
         for (const part of parts)
-          for (const state of part.name === "thumb"
-            ? ["hot", "pressed"]
-            : ["hot"]) {
+          for (const state of statesOf(part)) {
             const shots = [];
             for (const [box, area] of [
               [boxes.paint, paintAreas[axis]],
@@ -339,6 +344,26 @@ const check = async (windowHeight) => {
         );
       }
     }
+  }
+  // The view of the whole bitmap has no scroll bars and no corner.
+  if (windowHeight) {
+    const bitmapView = await evaluate(`(() => {
+      const shell = document.querySelector(".paint-workspace-shell");
+      const root = shell.closest(".paint-body").parentElement;
+      root.classList.add("paint-bitmap-view");
+      const box = (element) => JSON.stringify(element.getBoundingClientRect());
+      const result = {
+        parts: [...shell.querySelectorAll(".paint-scrollbar, .paint-scroll-corner")]
+          .filter((part) => getComputedStyle(part).display !== "none").length,
+        covers: box(shell.querySelector(".paint-workspace")) === box(shell),
+      };
+      root.classList.remove("paint-bitmap-view");
+      return result;
+    })()`);
+    if (bitmapView.parts || !bitmapView.covers) failed = true;
+    console.log(
+      `${size} bitmap view: ${bitmapView.parts} scroll bar parts shown, workspace covers its area: ${bitmapView.covers}`,
+    );
   }
   if (screenshotDirectory) {
     await mkdir(screenshotDirectory, { recursive: true });
