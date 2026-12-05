@@ -323,10 +323,12 @@
   background: #808080;
   scrollbar-width: none;
 }
-.paint-workspace-shell.has-vertical-scrollbar .paint-workspace {
+/* :where() keeps these rules weaker than the rules of .paint-bitmap-view,
+   which has no scroll bars. */
+:where(.paint-workspace-shell.has-vertical-scrollbar) .paint-workspace {
   right: var(--paint-scrollbar-size);
 }
-.paint-workspace-shell.has-horizontal-scrollbar .paint-workspace {
+:where(.paint-workspace-shell.has-horizontal-scrollbar) .paint-workspace {
   bottom: var(--paint-scrollbar-size);
 }
 .paint-workspace::-webkit-scrollbar {
@@ -524,15 +526,23 @@
   background: var(--xp-beige);
 }
 .paint-status span {
+  min-width: 0;
   padding: 1px 4px;
+  overflow: hidden;
   border: 1px inset #fff;
+  white-space: nowrap;
 }
 
+/* Paint draws its scroll bars with elements (see paint/scrollbars.js). They
+   use the theme images and sizes of css/shell/scrollbars.css.
+   tools/check-paint-scrollbars.mjs compares the two, pixel by pixel. */
 .paint-scrollbar {
   position: absolute;
   z-index: 2;
   display: flex;
-  background: #f7f7f5;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .paint-scrollbar[hidden],
 .paint-scroll-thumb[hidden] {
@@ -541,74 +551,74 @@
 .paint-scrollbar.vertical {
   top: 0;
   right: 0;
-  bottom: var(--paint-scrollbar-size);
+  bottom: 0;
   width: var(--paint-scrollbar-size);
   flex-direction: column;
 }
 .paint-scrollbar.horizontal {
-  right: var(--paint-scrollbar-size);
+  right: 0;
   bottom: 0;
   left: 0;
   height: var(--paint-scrollbar-size);
 }
+/* With two scroll bars, each one stops at the corner. */
+.paint-workspace-shell.has-horizontal-scrollbar .paint-scrollbar.vertical {
+  bottom: var(--paint-scrollbar-size);
+}
+.paint-workspace-shell.has-vertical-scrollbar .paint-scrollbar.horizontal {
+  right: var(--paint-scrollbar-size);
+}
 .paint-scroll-arrow {
-  flex: 0 0 17px;
-  width: 17px;
-  height: 17px;
+  flex: 0 0 var(--paint-scrollbar-size);
+  width: var(--paint-scrollbar-size);
+  height: var(--paint-scrollbar-size);
   min-width: 0;
   min-height: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background-color: transparent;
-  background-image:
-    url("/assets/xp/paint/ScrollArrowGlyphs.png"),
-    url("/assets/xp/paint/ScrollArrows.png");
+  background-image: var(--paint-scroll-glyph), var(--sb-arrows);
+  background-position:
+    4px 4px,
+    0 var(--paint-scroll-arrow-row);
   background-repeat: no-repeat;
   background-size:
-    9px 144px,
+    9px 9px,
     17px 272px;
   box-shadow: none;
 }
 .paint-scroll-up {
-  background-position:
-    center 0,
-    center 0;
+  --paint-scroll-glyph: var(--sb-glyph-up);
+  --paint-scroll-arrow-row: 0px;
+}
+.paint-scroll-up:active {
+  --paint-scroll-glyph: var(--sb-glyph-up-pressed);
+  --paint-scroll-arrow-row: -34px;
 }
 .paint-scroll-down {
-  background-position:
-    center -36px,
-    center -68px;
+  --paint-scroll-glyph: var(--sb-glyph-down);
+  --paint-scroll-arrow-row: -68px;
+}
+.paint-scroll-down:active {
+  --paint-scroll-glyph: var(--sb-glyph-down-pressed);
+  --paint-scroll-arrow-row: -102px;
 }
 .paint-scroll-left {
-  background-position:
-    center -72px,
-    center -136px;
+  --paint-scroll-glyph: var(--sb-glyph-left);
+  --paint-scroll-arrow-row: -136px;
+}
+.paint-scroll-left:active {
+  --paint-scroll-glyph: var(--sb-glyph-left-pressed);
+  --paint-scroll-arrow-row: -170px;
 }
 .paint-scroll-right {
-  background-position:
-    center -108px,
-    center -204px;
+  --paint-scroll-glyph: var(--sb-glyph-right);
+  --paint-scroll-arrow-row: -204px;
 }
-.paint-scroll-up:disabled {
-  background-position:
-    center -27px,
-    center -51px;
-}
-.paint-scroll-down:disabled {
-  background-position:
-    center -63px,
-    center -119px;
-}
-.paint-scroll-left:disabled {
-  background-position:
-    center -99px,
-    center -187px;
-}
-.paint-scroll-right:disabled {
-  background-position:
-    center -135px,
-    center -255px;
+.paint-scroll-right:active {
+  --paint-scroll-glyph: var(--sb-glyph-right-pressed);
+  --paint-scroll-arrow-row: -238px;
 }
 .paint-scroll-track {
   position: relative;
@@ -617,37 +627,110 @@
   min-height: 0;
 }
 .paint-scrollbar.vertical .paint-scroll-track {
-  background:
-    repeating-linear-gradient(0deg, transparent 0 1px, #f1f1ed 1px 2px), #fafaf8;
+  background: var(--sb-shaft-v) 0 0 / 17px 100%;
 }
 .paint-scrollbar.horizontal .paint-scroll-track {
-  background:
-    repeating-linear-gradient(90deg, transparent 0 1px, #f1f1ed 1px 2px),
-    #fafaf8;
+  background: var(--sb-shaft-h) 0 0 / 100% 17px;
 }
+/* The thumb is drawn like ::-webkit-scrollbar-thumb in scrollbars.css. */
 .paint-scroll-thumb {
   position: absolute;
   box-sizing: border-box;
-  border: 1px solid #8ba4c9;
-  border-radius: 2px;
+  border: 5px solid transparent;
+  border-image: var(--paint-scroll-thumb) 5 / 5px stretch;
 }
 .paint-scrollbar.vertical .paint-scroll-thumb {
-  left: 1px;
-  width: 15px;
-  min-height: 8px;
-  background: linear-gradient(90deg, #f8fbff, #c9daf2 45%, #f8fbff);
+  --paint-scroll-thumb: var(--sb-thumb-v);
+  left: 0;
+  width: var(--paint-scrollbar-size);
+  background:
+    var(--sb-gripper-v) center / 8px 8px no-repeat,
+    var(--paint-scroll-thumb) center / 300% calc(100% * 22 / 12) no-repeat
+      padding-box;
+}
+.paint-scrollbar.vertical .paint-scroll-thumb.pressed {
+  --paint-scroll-thumb: var(--sb-thumb-v-pressed);
 }
 .paint-scrollbar.horizontal .paint-scroll-thumb {
-  top: 1px;
-  height: 15px;
-  min-width: 8px;
-  background: linear-gradient(180deg, #f8fbff, #c9daf2 45%, #f8fbff);
+  --paint-scroll-thumb: var(--sb-thumb-h);
+  top: 0;
+  height: var(--paint-scrollbar-size);
+  background:
+    var(--sb-gripper-h) center / 8px 8px no-repeat,
+    var(--paint-scroll-thumb) center / calc(100% * 22 / 12) 300% no-repeat
+      padding-box;
+}
+.paint-scrollbar.horizontal .paint-scroll-thumb.pressed {
+  --paint-scroll-thumb: var(--sb-thumb-h-pressed);
+}
+/* A finger leaves no pointer over a part, so only a mouse makes a part hot. */
+@media (hover: hover) {
+  .paint-scroll-up:hover:not(:active) {
+    --paint-scroll-glyph: var(--sb-glyph-up-hot);
+    --paint-scroll-arrow-row: -17px;
+  }
+  .paint-scroll-down:hover:not(:active) {
+    --paint-scroll-glyph: var(--sb-glyph-down-hot);
+    --paint-scroll-arrow-row: -85px;
+  }
+  .paint-scroll-left:hover:not(:active) {
+    --paint-scroll-glyph: var(--sb-glyph-left-hot);
+    --paint-scroll-arrow-row: -153px;
+  }
+  .paint-scroll-right:hover:not(:active) {
+    --paint-scroll-glyph: var(--sb-glyph-right-hot);
+    --paint-scroll-arrow-row: -221px;
+  }
+  .paint-scrollbar.vertical .paint-scroll-thumb:hover:not(.pressed) {
+    --paint-scroll-thumb: var(--sb-thumb-v-hot);
+  }
+  .paint-scrollbar.horizontal .paint-scroll-thumb:hover:not(.pressed) {
+    --paint-scroll-thumb: var(--sb-thumb-h-hot);
+  }
 }
 .paint-scroll-corner {
   position: absolute;
   right: 0;
   bottom: 0;
+  display: none;
   width: var(--paint-scrollbar-size);
   height: var(--paint-scrollbar-size);
   background: var(--xp-beige);
+}
+:where(.paint-workspace-shell.has-vertical-scrollbar.has-horizontal-scrollbar)
+  .paint-scroll-corner {
+  display: block;
+}
+
+/* Windows Classic draws raised 3D scrollbars. */
+html[data-xp-appearance="classic"] .paint-scroll-track.paint-scroll-track {
+  background: repeating-conic-gradient(#d4d0c8 0 25%, #fff 0 50%) 0 0 / 2px 2px;
+}
+html[data-xp-appearance="classic"] .paint-scroll-thumb.paint-scroll-thumb,
+html[data-xp-appearance="classic"] .paint-scroll-arrow {
+  border: 0;
+  border-image: none;
+  background: #d4d0c8;
+  box-shadow:
+    inset -1px -1px #404040,
+    inset 1px 1px #fff,
+    inset -2px -2px #808080,
+    inset 2px 2px #d4d0c8;
+}
+html[data-xp-appearance="classic"] .paint-scroll-arrow.paint-scroll-arrow {
+  background:
+    var(--paint-scroll-classic-glyph) 2px 2px no-repeat,
+    #d4d0c8;
+}
+.paint-scroll-up {
+  --paint-scroll-classic-glyph: var(--sb-classic-glyph-up);
+}
+.paint-scroll-down {
+  --paint-scroll-classic-glyph: var(--sb-classic-glyph-down);
+}
+.paint-scroll-left {
+  --paint-scroll-classic-glyph: var(--sb-classic-glyph-left);
+}
+.paint-scroll-right {
+  --paint-scroll-classic-glyph: var(--sb-classic-glyph-right);
 }

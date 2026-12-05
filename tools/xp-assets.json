@@ -3432,49 +3432,6 @@
       "output": "site/assets/xp/paint/SelectionOptions.png"
     },
     {
-      "member": "LUNA.MS_",
-      "expandedName": "Luna.msstyles",
-      "resourceType": 2,
-      "resourceId": "BLUE_SCROLLARROWS_BMP",
-      "output": "site/assets/xp/paint/ScrollArrows.png"
-    },
-    {
-      "member": "LUNA.MS_",
-      "expandedName": "Luna.msstyles",
-      "resourceType": 2,
-      "resourceId": "BLUE_SCROLLARROWGLYPHS_BMP",
-      "transparentColor": [255, 0, 255],
-      "output": "site/assets/xp/paint/ScrollArrowGlyphs.png"
-    },
-    {
-      "member": "LUNA.MS_",
-      "expandedName": "Luna.msstyles",
-      "resourceType": 2,
-      "resourceId": "BLUE_SCROLLSHAFTHORIZONTAL_BMP",
-      "output": "site/assets/xp/paint/ScrollShaftHorizontal.png"
-    },
-    {
-      "member": "LUNA.MS_",
-      "expandedName": "Luna.msstyles",
-      "resourceType": 2,
-      "resourceId": "BLUE_SCROLLSHAFTVERTICAL_BMP",
-      "output": "site/assets/xp/paint/ScrollShaftVertical.png"
-    },
-    {
-      "member": "LUNA.MS_",
-      "expandedName": "Luna.msstyles",
-      "resourceType": 2,
-      "resourceId": "BLUE_SCROLLTHUMBHORIZONTAL_BMP",
-      "output": "site/assets/xp/paint/ScrollThumbHorizontal.png"
-    },
-    {
-      "member": "LUNA.MS_",
-      "expandedName": "Luna.msstyles",
-      "resourceType": 2,
-      "resourceId": "BLUE_SCROLLTHUMBVERTICAL_BMP",
-      "output": "site/assets/xp/paint/ScrollThumbVertical.png"
-    },
-    {
       "member": "MAIN.CP_",
       "expandedName": "main.cpl",
       "resourceType": 2,
