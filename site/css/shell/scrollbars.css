@@ -100,16 +100,17 @@ html[data-xp-appearance="silver"],
   background: var(--sb-shaft-h) 0 0 / 100% 17px;
 }
 
-/* A filled border image would paint over the gripper, so the thumb's face
-   is a background stretched along the thumb, under the gripper, and the
-   border image draws only the 5px edges. */
+/* A filled border image would paint over the gripper, so the border image
+   draws only the 5px edges, and the thumb's face is a background under the
+   gripper. The face is the middle of the image only, as XP stretches it: the
+   image is scaled so that its middle covers the padding box. */
 ::-webkit-scrollbar-thumb:vertical {
   --sb-thumb: var(--sb-thumb-v);
   border: 5px solid transparent;
   border-image: var(--sb-thumb) 5 / 5px stretch;
   background:
     var(--sb-gripper-v) center / 8px 8px no-repeat,
-    var(--sb-thumb) 0 0 / 100% 100% no-repeat border-box;
+    var(--sb-thumb) center / 300% calc(100% * 22 / 12) no-repeat padding-box;
 }
 
 ::-webkit-scrollbar-thumb:vertical:hover {
@@ -126,7 +127,7 @@ html[data-xp-appearance="silver"],
   border-image: var(--sb-thumb) 5 / 5px stretch;
   background:
     var(--sb-gripper-h) center / 8px 8px no-repeat,
-    var(--sb-thumb) 0 0 / 100% 100% no-repeat border-box;
+    var(--sb-thumb) center / calc(100% * 22 / 12) 300% no-repeat padding-box;
 }
 
 ::-webkit-scrollbar-thumb:horizontal:hover {
@@ -242,6 +243,13 @@ html[data-xp-appearance="silver"],
 }
 
 /* Windows Classic draws raised 3D scrollbars. */
+:root {
+  --sb-classic-glyph-up: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpolygon points='3,8 10,8 6.5,4.5' fill='%23000'/%3E%3C/svg%3E");
+  --sb-classic-glyph-down: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpolygon points='3,5 10,5 6.5,8.5' fill='%23000'/%3E%3C/svg%3E");
+  --sb-classic-glyph-left: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpolygon points='8,3 8,10 4.5,6.5' fill='%23000'/%3E%3C/svg%3E");
+  --sb-classic-glyph-right: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpolygon points='5,3 5,10 8.5,6.5' fill='%23000'/%3E%3C/svg%3E");
+}
+
 html[data-xp-appearance="classic"] ::-webkit-scrollbar-track {
   background: repeating-conic-gradient(#d4d0c8 0 25%, #fff 0 50%) 0 0 / 2px 2px;
 }
@@ -261,31 +269,27 @@ html[data-xp-appearance="classic"] ::-webkit-scrollbar-button {
 html[data-xp-appearance="classic"]
   ::-webkit-scrollbar-button:vertical:start:decrement {
   background:
-    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpolygon points='3,8 10,8 6.5,4.5' fill='%23000'/%3E%3C/svg%3E")
-      2px 2px no-repeat,
+    var(--sb-classic-glyph-up) 2px 2px no-repeat,
     #d4d0c8;
 }
 
 html[data-xp-appearance="classic"]
   ::-webkit-scrollbar-button:vertical:end:increment {
   background:
-    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpolygon points='3,5 10,5 6.5,8.5' fill='%23000'/%3E%3C/svg%3E")
-      2px 2px no-repeat,
+    var(--sb-classic-glyph-down) 2px 2px no-repeat,
     #d4d0c8;
 }
 
 html[data-xp-appearance="classic"]
   ::-webkit-scrollbar-button:horizontal:start:decrement {
   background:
-    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpolygon points='8,3 8,10 4.5,6.5' fill='%23000'/%3E%3C/svg%3E")
-      2px 2px no-repeat,
+    var(--sb-classic-glyph-left) 2px 2px no-repeat,
     #d4d0c8;
 }
 
 html[data-xp-appearance="classic"]
   ::-webkit-scrollbar-button:horizontal:end:increment {
   background:
-    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpolygon points='5,3 5,10 8.5,6.5' fill='%23000'/%3E%3C/svg%3E")
-      2px 2px no-repeat,
+    var(--sb-classic-glyph-right) 2px 2px no-repeat,
     #d4d0c8;
 }
