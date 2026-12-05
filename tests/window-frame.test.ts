@@ -222,3 +222,27 @@ test("Windows Classic draws no part of the Luna frame", () => {
   ])
     expect(hidden).toContain(`html[data-xp-appearance="classic"] ${part}`);
 });
+
+test("Windows Classic has its caption buttons inside its title bar", () => {
+  // Luna's buttons start 5px below the title bar's padding. With that
+  // margin, the buttons of an 18px Windows Classic title bar reached 3px
+  // into the menu bar, which cut them off.
+  const classic = (part: string) =>
+    Object.assign(
+      {},
+      ...styleSheets
+        .flatMap(({ text }) => rules(text))
+        .filter(({ selectors }) =>
+          selectors.includes(`html[data-xp-appearance="classic"] ${part}`),
+        )
+        .map((rule) => rule.declarations),
+    ) as Record<string, string>;
+  const px = (value: string) => Number(/^(\d+)px/.exec(value)![1]);
+  const bar = px(classic(".title-bar").height!);
+  const top =
+    px(classic(".title-bar").padding!) +
+    px(classic(".title-buttons")["margin-top"]!);
+  const button = px(classic(".tb-btn").height!);
+  // Like XP: 2px above the buttons and 2px below.
+  expect([bar, top, bar - top - button]).toEqual([18, 2, 2]);
+});

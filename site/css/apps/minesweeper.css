@@ -17,7 +17,8 @@
   display: flex;
   height: 21px;
   padding-left: 1px;
-  background: #ece9d8;
+  /* The face of the color scheme, like the menu bar of each other program. */
+  background: var(--xp-beige);
 }
 
 .minesweeper-menu-group {
