@@ -15,7 +15,8 @@ html[data-xp-appearance="classic"] .xp-window {
 }
 
 html[data-xp-appearance="classic"] .xp-window::after,
-html[data-xp-appearance="classic"] .title-bar::before {
+html[data-xp-appearance="classic"] .title-bar::before,
+html[data-xp-appearance="classic"] .title-bar::after {
   display: none;
 }
 
@@ -771,17 +772,6 @@ html[data-xp-appearance="classic"] .start-program-flyout button:focus-visible {
 .xp-native-paint-window {
   min-width: 274px;
   min-height: 410px;
-}
-
-.xp-native-paint-window .title-bar {
-  height: 29px;
-  margin: 0;
-  padding-left: 5px;
-}
-
-.xp-native-paint-window.maximized .title-bar {
-  height: 26px;
-  padding-left: 8px;
 }
 
 .xp-minesweeper {

@@ -946,7 +946,19 @@ describe("Windows XP shell", () => {
       ),
     ).toHaveLength(480);
     expect((minesweeperWindow as HTMLElement).style.width).toBe("506px");
-    expect((minesweeperWindow as HTMLElement).style.height).toBe("377px");
+    expect((minesweeperWindow as HTMLElement).style.height).toBe("380px");
+    // The window follows the frame of the appearance. A Windows Classic
+    // frame is 2px narrower and 10px lower than a Luna one.
+    const appearanceRoot = shell.document.documentElement;
+    const lunaAppearance = appearanceRoot.dataset.xpAppearance;
+    appearanceRoot.dataset.xpAppearance = "classic";
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((minesweeperWindow as HTMLElement).style.width).toBe("504px");
+    expect((minesweeperWindow as HTMLElement).style.height).toBe("370px");
+    appearanceRoot.dataset.xpAppearance = lunaAppearance ?? "blue";
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((minesweeperWindow as HTMLElement).style.width).toBe("506px");
+    expect((minesweeperWindow as HTMLElement).style.height).toBe("380px");
     minesweeperWindow
       .querySelector<HTMLButtonElement>(".minesweeper-menu-trigger")!
       .click();

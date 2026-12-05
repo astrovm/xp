@@ -14,6 +14,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import sharp from "sharp";
 
+import { openChromePage } from "./chrome-page.mjs";
+
 const site = process.argv[2] || "http://127.0.0.1:8000";
 const endpoint = process.argv[3] || "http://127.0.0.1:9222";
 const screenshotDirectory = process.argv[4];
@@ -24,63 +26,8 @@ const VIEWPORT = { width: 411, height: 800 };
 // shorter window needs the two scroll bars and the corner between them.
 const WINDOW_HEIGHTS = [null, 380];
 
-const target = await fetch(`${endpoint}/json/new?about:blank`, {
-  method: "PUT",
-}).then((response) => response.json());
-const socket = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => {
-  socket.addEventListener("open", resolve, { once: true });
-  socket.addEventListener(
-    "error",
-    () => reject(new Error("Chrome WebSocket connection failed")),
-    { once: true },
-  );
-});
-let nextId = 0;
-const pending = new Map();
-socket.addEventListener("message", (event) => {
-  const message = JSON.parse(String(event.data));
-  const request = pending.get(message.id);
-  if (!request) return;
-  pending.delete(message.id);
-  clearTimeout(request.timer);
-  if (message.error) request.reject(new Error(JSON.stringify(message.error)));
-  else request.resolve(message.result);
-});
-const send = (method, params = {}) =>
-  new Promise((resolve, reject) => {
-    const id = ++nextId;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`${method} timed out`));
-    }, 15000);
-    pending.set(id, { resolve, reject, timer });
-    socket.send(JSON.stringify({ id, method, params }));
-  });
-const evaluate = async (expression) => {
-  const response = await send("Runtime.evaluate", {
-    expression,
-    awaitPromise: true,
-    returnByValue: true,
-  });
-  if (response.exceptionDetails)
-    throw new Error(JSON.stringify(response.exceptionDetails));
-  return response.result.value;
-};
-const waitFor = async (expression) => {
-  for (let attempt = 0; attempt < 150; attempt++) {
-    if (await evaluate(expression)) return;
-    await delay(100);
-  }
-  throw new Error(`Page did not reach: ${expression}`);
-};
-const capture = async (clip, scale = 1) => {
-  const { data } = await send("Page.captureScreenshot", {
-    format: "png",
-    clip: { ...clip, scale },
-  });
-  return Buffer.from(data, "base64");
-};
+const { send, evaluate, waitFor, capture, captureSettled, close } =
+  await openChromePage(endpoint);
 const pixels = async (png) =>
   sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 // Chrome paints a scroll bar's parts and an element with different code, and
@@ -103,21 +50,6 @@ const differentPixels = async (first, second) => {
       count++;
   return count;
 };
-// The images of a scheme or of a state load when the page first needs them.
-// Wait until the page paints the same picture three times.
-const captureSettled = async (clip) => {
-  let previous;
-  let repeats = 0;
-  for (let attempt = 0; attempt < 50; attempt++) {
-    await delay(100);
-    const current = await capture(clip);
-    repeats = previous?.equals(current) ? repeats + 1 : 0;
-    if (repeats === 2) return current;
-    previous = current;
-  }
-  throw new Error("The page did not stop changing.");
-};
-
 let failed = false;
 const check = async (windowHeight) => {
   const size = windowHeight ? `${windowHeight}px window` : "default window";
@@ -386,8 +318,7 @@ try {
   await send("Page.enable");
   for (const windowHeight of WINDOW_HEIGHTS) await check(windowHeight);
 } finally {
-  await fetch(`${endpoint}/json/close/${target.id}`).catch(() => {});
-  socket.close();
+  await close();
 }
 if (failed) {
   console.error("Paint's scroll bars differ from the Luna scroll bars.");

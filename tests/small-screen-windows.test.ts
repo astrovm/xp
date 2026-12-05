@@ -122,17 +122,17 @@ test("fixed-size programs refit when they resize themselves", async () => {
     win.querySelector(`[data-command="${command}"]`).click();
     await settle();
   };
-  // Expert's board is 506 by 377, wider than the phone.
+  // Expert's board is 506 by 380, wider than the phone.
   await choose("expert");
   expect(win.style.width).toBe("390px");
   expect(win.style.minWidth).toBe("390px");
   expect(Number(client.style.zoom)).toBeCloseTo(390 / 506, 6);
-  expect(win.style.height).toBe(`${Math.floor(377 * (390 / 506))}px`);
+  expect(win.style.height).toBe(`${Math.floor(380 * (390 / 506))}px`);
 
   // Back to Beginner, the window is its own size again.
   await choose("beginner");
   expect(win.style.width).toBe("170px");
-  expect(win.style.height).toBe("265px");
+  expect(win.style.height).toBe("268px");
   expect(win.style.minWidth).toBe("170px");
   expect(client.style.zoom).toBe("");
 

@@ -6,7 +6,7 @@ export const applicationMetadata = {
   deepLinkId: "minesweeper",
   window: {
     width: 170,
-    height: 259,
+    height: 268,
     maximizable: false,
     resizable: false,
   },

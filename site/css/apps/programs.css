@@ -39,6 +39,12 @@
 .about-windows-dialog {
   width: min(418px, calc(100vw - 16px));
   height: min(354px, calc(100vh - 16px));
+}
+
+/* The client area is 1px wider on the right than a dialog's. The selector
+   has the classes of the dialog frame's own rule, so that this padding wins
+   and the title bar's margin reaches the window's right edge. */
+.xp-window.xp-dialog.about-windows-dialog {
   padding-right: 2px;
 }
 

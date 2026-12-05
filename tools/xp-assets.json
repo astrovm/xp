@@ -5378,6 +5378,7 @@
       "expandedName": "Luna.msstyles",
       "resourceType": 2,
       "resourceId": "HOMESTEAD_CAPTIONBUTTON_BMP",
+      "transparentColor": [255, 0, 255],
       "output": "site/assets/xp/windows/olive-caption-button.png"
     },
     {
@@ -5385,6 +5386,7 @@
       "expandedName": "Luna.msstyles",
       "resourceType": 2,
       "resourceId": "HOMESTEAD_CLOSEBUTTON_BMP",
+      "transparentColor": [255, 0, 255],
       "output": "site/assets/xp/windows/olive-close-button.png"
     },
     {
@@ -5432,6 +5434,7 @@
       "expandedName": "Luna.msstyles",
       "resourceType": 2,
       "resourceId": "METALLIC_CAPTIONBUTTON_BMP",
+      "transparentColor": [255, 0, 255],
       "output": "site/assets/xp/windows/silver-caption-button.png"
     },
     {
@@ -5439,6 +5442,7 @@
       "expandedName": "Luna.msstyles",
       "resourceType": 2,
       "resourceId": "METALLIC_CLOSEBUTTON_BMP",
+      "transparentColor": [255, 0, 255],
       "output": "site/assets/xp/windows/silver-close-button.png"
     },
     {
