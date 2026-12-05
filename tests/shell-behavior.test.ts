@@ -946,7 +946,7 @@ describe("Windows XP shell", () => {
       ),
     ).toHaveLength(480);
     expect((minesweeperWindow as HTMLElement).style.width).toBe("506px");
-    expect((minesweeperWindow as HTMLElement).style.height).toBe("377px");
+    expect((minesweeperWindow as HTMLElement).style.height).toBe("380px");
     minesweeperWindow
       .querySelector<HTMLButtonElement>(".minesweeper-menu-trigger")!
       .click();

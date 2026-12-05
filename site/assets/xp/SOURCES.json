@@ -7039,14 +7039,14 @@
   "assets/xp/windows/olive-caption-button.png": {
     "isoSha256": "fd8c8d42c1581e8767217fe800bfc0d5649c0ad20d754c927d6c763e446d1927",
     "member": "I386/LUNA.MS_",
-    "sha256": "fc1650d2f2edb985a10b293be42aecb0e268b32084f75908bd8f8de36495be58",
+    "sha256": "1241777fe9cd87dd826808c866a25c5bfe187cafe4094ed1f58b743ff7609952",
     "resource": {
       "parentSha256": "dd8e86e5a7c19ea9fe0e34992babefe592055d68eb8659763c8300558ca5dcb4",
       "type": 2,
       "id": "HOMESTEAD_CAPTIONBUTTON_BMP",
       "language": 1033,
       "frame": "21x168x32",
-      "pixelSha256": "f27a6af4489e3e2b15d735f766ace125be39987f806561464d3cd45161bf561b"
+      "pixelSha256": "526533f644c6f852959fd27d452fbb40427ef76eb0d49e71389d0ec607570058"
     }
   },
   "assets/xp/windows/olive-close-button.png": {
@@ -7130,27 +7130,27 @@
   "assets/xp/windows/silver-caption-button.png": {
     "isoSha256": "fd8c8d42c1581e8767217fe800bfc0d5649c0ad20d754c927d6c763e446d1927",
     "member": "I386/LUNA.MS_",
-    "sha256": "6abbe277e95b797b648af26734efc564f66942112dd640a33b0d5e19cca86c8a",
+    "sha256": "fdee69d36c23cc1cafb7300524f9582a7704a200260c7c48ca977eff9ed9f434",
     "resource": {
       "parentSha256": "dd8e86e5a7c19ea9fe0e34992babefe592055d68eb8659763c8300558ca5dcb4",
       "type": 2,
       "id": "METALLIC_CAPTIONBUTTON_BMP",
       "language": 1033,
       "frame": "21x168x32",
-      "pixelSha256": "1c522c06c68560142d7bbf4af77ed3ae09fe31df0a8fdf9d226889d83e5cc682"
+      "pixelSha256": "720a725b7768684e4fb13e4cc381fc6fea199b84a2d450a31501a5f4c4cb06f8"
     }
   },
   "assets/xp/windows/silver-close-button.png": {
     "isoSha256": "fd8c8d42c1581e8767217fe800bfc0d5649c0ad20d754c927d6c763e446d1927",
     "member": "I386/LUNA.MS_",
-    "sha256": "90a5e09c77925e109895e2f61546e1cd9eb0cf391f6d94ba83bb2cb0588f4389",
+    "sha256": "a255eb0fb3894b804a88e6a3238b161941c8c0157c5027e0219465c3e0156471",
     "resource": {
       "parentSha256": "dd8e86e5a7c19ea9fe0e34992babefe592055d68eb8659763c8300558ca5dcb4",
       "type": 2,
       "id": "METALLIC_CLOSEBUTTON_BMP",
       "language": 1033,
       "frame": "21x168x32",
-      "pixelSha256": "9b89b999048c83d62e48ba5364d1370c459693aaf0babf7ce6bd973224f65ed3"
+      "pixelSha256": "748e728e37d64ca5fcf218eb08724db8c1b6e3303eec95d7474c1f127acfa2d9"
     }
   },
   "assets/xp/windows/silver-minimize-glyph.png": {

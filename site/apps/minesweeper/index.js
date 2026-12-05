@@ -214,10 +214,10 @@ const mountMinesweeper = (context, instance) => {
   const resizeWindow = () => {
     const owner = instance.window.el;
     const width = level.columns * 16 + 26;
-    // Board rows plus the menu, score panel, frame, content padding, title bar,
-    // and the shell's bottom frame. The old calculation counted only one side
-    // of the content padding, so the board extended six pixels below the shell.
-    const height = level.rows * 16 + 121;
+    // Board rows plus the 30px title bar, the 21px menu, the content (12px of
+    // padding, the 43px score panel, a 6px gap and 8px of board frame) and the
+    // window's 4px bottom frame.
+    const height = level.rows * 16 + 124;
     owner.style.width = `${width}px`;
     owner.style.height = `${height}px`;
     owner.style.minWidth = `${width}px`;

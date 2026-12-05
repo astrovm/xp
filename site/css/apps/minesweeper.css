@@ -1,11 +1,3 @@
-.xp-native-program-window[data-game="__minesweeper"] {
-  border-radius: 8px 8px 0 0;
-}
-
-.xp-native-program-window[data-game="__minesweeper"] .title-bar {
-  height: 28px;
-}
-
 .xp-minesweeper {
   position: relative;
   height: 100%;

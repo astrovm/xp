@@ -75,11 +75,28 @@ html[data-xp-appearance="silver"],
      drawn 1:1. On high-density screens the frame bitmaps scale by
      nearest neighbor, so each XP pixel stays a crisp block. */
   image-rendering: pixelated;
+  /* The parts of the frame overlap. When the display scale is not a whole
+     number, such as 2.625 on a phone, the browser rounds each part to device
+     pixels. Parts that only touch can then leave a line of the desktop
+     between them, and an edge bitmap can end before the window's outline.
+     So, after the two side edges:
+     - A second copy of each side edge starts below the caption's round
+       corners, under the caption.
+     - The face starts there too. It stays 2px inside the outline, so that
+       it never shows outside an edge.
+     - Under the face, a copy of each side edge fills the outline with the
+       color of the edge's outer column. It is 8px wide, which is a whole
+       number of device pixels at each scale that is a multiple of 1/8.
+     At a whole scale the caption, the edges and the face cover the copies. */
   background:
     var(--win-frame-left) left 30px / 4px calc(100% - 30px) no-repeat,
     var(--win-frame-right) right 30px / 4px calc(100% - 30px) no-repeat,
-    linear-gradient(var(--xp-beige), var(--xp-beige)) 0 30px / 100%
-      calc(100% - 30px) no-repeat;
+    var(--win-frame-left) left 8px / 4px calc(100% - 8px) no-repeat,
+    var(--win-frame-right) right 8px / 4px calc(100% - 8px) no-repeat,
+    linear-gradient(var(--xp-beige), var(--xp-beige)) 2px 8px / calc(100% - 4px)
+      calc(100% - 10px) no-repeat,
+    var(--win-frame-left) left 8px / 8px calc(100% - 8px) no-repeat,
+    var(--win-frame-right) right 8px / 8px calc(100% - 8px) no-repeat;
   box-shadow: none;
   min-width: min(340px, calc(100% - 8px));
   min-height: min(240px, calc(100% - 8px));
@@ -106,6 +123,10 @@ html[data-xp-appearance="silver"],
   border-style: solid;
   border-width: 2px 5px;
   border-image: var(--win-frame-bottom) 2 5 fill / 2px 5px stretch;
+  /* The whole bitmap lies under its own slices, so that no line of the
+     desktop shows between two slices at a display scale that is not a whole
+     number. */
+  background: var(--win-frame-bottom) 0 0 / 100% 100% no-repeat border-box;
   box-sizing: border-box;
   pointer-events: none;
 }
@@ -124,11 +145,16 @@ html[data-xp-appearance="silver"],
   --win-frame-left: var(--frame-left-inactive-dialog);
   --win-frame-right: var(--frame-right-inactive-dialog);
   padding: 0 3px 3px;
+  /* The same layers as a window's, see .xp-window. */
   background:
     var(--win-frame-left) left 29px / 3px calc(100% - 29px) no-repeat,
     var(--win-frame-right) right 29px / 3px calc(100% - 29px) no-repeat,
-    linear-gradient(var(--xp-beige), var(--xp-beige)) 0 29px / 100%
-      calc(100% - 29px) no-repeat;
+    var(--win-frame-left) left 8px / 3px calc(100% - 8px) no-repeat,
+    var(--win-frame-right) right 8px / 3px calc(100% - 8px) no-repeat,
+    linear-gradient(var(--xp-beige), var(--xp-beige)) 1px 8px / calc(100% - 2px)
+      calc(100% - 9px) no-repeat,
+    var(--win-frame-left) left 8px / 8px calc(100% - 8px) no-repeat,
+    var(--win-frame-right) right 8px / 8px calc(100% - 8px) no-repeat;
 }
 
 .xp-window.xp-dialog.active,
@@ -203,6 +229,37 @@ html[data-xp-appearance="silver"],
   border-style: solid;
   border-width: 9px 35px 17px 28px;
   border-image: var(--win-caption) 9 35 17 28 fill / 9px 35px 17px 28px stretch;
+}
+
+/* A backing for the caption, for the same reason as the bottom edge's: the
+   middle columns of the caption bitmap, stretched over the title bar. The
+   clip keeps it out of the two round corners, which are transparent within
+   5 pixels of each top corner. */
+.title-bar::after {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  background: var(--win-caption) center / 2200% 100% no-repeat;
+  clip-path: polygon(
+    5px 0,
+    calc(100% - 5px) 0,
+    calc(100% - 5px) 5px,
+    100% 5px,
+    100% 100%,
+    0 100%,
+    0 5px,
+    5px 5px
+  );
+}
+
+/* XP draws a maximized caption in the 26 pixels below the frame's top edge,
+   which is off the screen. Its sizing margins, 9 and 17, then leave no
+   middle row. Silver's maximized bitmap is only 26 pixels high, so in a
+   taller box it has no middle row to stretch and leaves a hole. */
+.xp-window.maximized .title-bar::before,
+.xp-window.maximized .title-bar::after {
+  top: 4px;
 }
 
 .xp-window.active .title-bar {
