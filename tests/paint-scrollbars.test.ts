@@ -533,6 +533,24 @@ describe("Paint scrollbars", () => {
     h.pointer(page, "pointerup", 0, second);
   });
 
+  test("a new touch takes a scroll bar whose release was lost", () => {
+    const h = setup();
+    h.scrollTo(150);
+    // The browser sends no up and no cancel for this touch.
+    h.pointer(h.down, "pointerdown", 0, { pointerId: 7, isPrimary: true });
+    expect(h.viewport.scrollTop).toBe(166);
+    // A new touch has a new id, and it is the only finger on the screen.
+    h.pointer(h.up, "pointerdown", 0, { pointerId: 9, isPrimary: true });
+    expect(h.viewport.scrollTop).toBe(150);
+    h.wait(300);
+    // Only the up arrow repeats.
+    expect(h.viewport.scrollTop).toBe(134);
+    h.pointer(page, "pointerup", 0, { pointerId: 9 });
+    h.wait(1000);
+    expect(h.viewport.scrollTop).toBe(134);
+    expect(h.timers.size).toBe(0);
+  });
+
   test("a second finger's press on a dragged thumb does not take the drag", () => {
     const h = setup();
     h.pointer(h.thumb, "pointerdown", 20, { pointerId: 7 });

@@ -77,16 +77,23 @@ const createScrollbar = (shell, viewport, axis, signal) => {
   };
 
   // One pointer at a time uses this scroll bar: while a finger holds a part,
-  // another finger's press does nothing. The press ends when its pointer
-  // goes up or is cancelled, when its main button goes up while another
-  // button stays down (the browser then sends a move, not an up), or when
-  // the window loses the focus. Returns false when the press is refused.
+  // the press of a second finger on the screen does nothing. The press ends
+  // when its pointer goes up or is cancelled, when its main button goes up
+  // while another button stays down (the browser then sends a move, not an
+  // up), or when the window loses the focus. Returns false when the press
+  // is refused.
   let pressedPointer = null;
   let endPress = () => {};
   const beginPress = (event, { onMove, onEnd }) => {
-    if (pressedPointer !== null && pressedPointer !== event.pointerId)
+    // A second finger is not a primary pointer. A primary pointer, such as a
+    // new touch with no other finger down, means that the release of the
+    // held press was lost, and it takes the scroll bar.
+    if (
+      pressedPointer !== null &&
+      pressedPointer !== event.pointerId &&
+      !event.isPrimary
+    )
       return false;
-    // The same pointer presses again only if its release was lost.
     endPress();
     pressedPointer = event.pointerId;
     const mine = (other) => other.pointerId === event.pointerId;
