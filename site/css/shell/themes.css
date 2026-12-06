@@ -15,7 +15,8 @@ html[data-xp-appearance="classic"] .xp-window {
 }
 
 html[data-xp-appearance="classic"] .xp-window::after,
-html[data-xp-appearance="classic"] .title-bar::before {
+html[data-xp-appearance="classic"] .title-bar::before,
+html[data-xp-appearance="classic"] .title-bar::after {
   display: none;
 }
 
@@ -64,8 +65,11 @@ html[data-xp-appearance="classic"] .title-icon img {
   height: 16px;
 }
 
+/* The 16 by 14 buttons are 2px below the top of the 18px title bar, which
+   has 1px of padding. Luna's buttons are lower. */
 html[data-xp-appearance="classic"] .title-buttons {
   gap: 2px;
+  margin-top: 1px;
   margin-right: 0;
 }
 
@@ -771,17 +775,6 @@ html[data-xp-appearance="classic"] .start-program-flyout button:focus-visible {
 .xp-native-paint-window {
   min-width: 274px;
   min-height: 410px;
-}
-
-.xp-native-paint-window .title-bar {
-  height: 29px;
-  margin: 0;
-  padding-left: 5px;
-}
-
-.xp-native-paint-window.maximized .title-bar {
-  height: 26px;
-  padding-left: 8px;
 }
 
 .xp-minesweeper {
