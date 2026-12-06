@@ -61,7 +61,11 @@
     "webtorrent": "^3.0.21"
   },
   "overrides": {
-    "minimatch@^10": "11.0.3",
+    "bittorrent-tracker>ip": "npm:@webpod/ip@0.6.1",
+    "cross-spawn@^7": "7.1.1",
+    "miniflare>ws": "8.23.0",
+    "minimatch@^10": "11.0.10",
+    "minimatch@^11": "11.0.10",
     "qs": "6.17.1"
   }
 }
