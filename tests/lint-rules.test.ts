@@ -185,10 +185,12 @@ test("the lint config runs the test rules on every test file", async () => {
   expect(files).toContain("scripts/mutants.test.ts");
   for (const file of files) {
     const config = await eslint.calculateConfigForFile(file);
+    const rules = config?.rules;
+    if (!rules) throw new Error(`No ESLint rules configured for ${file}`);
     expect([
       file,
-      config.rules["local/expect-needs-matcher"],
-      config.rules["local/await-async-expect"],
+      rules["local/expect-needs-matcher"],
+      rules["local/await-async-expect"],
     ]).toEqual([file, [2], [2]]);
   }
 });
