@@ -62,8 +62,8 @@ describe("development server wiring", () => {
       // Long enough for the second reload and two more heartbeats.
       expect(await nextChunk(reader, 60)).toBe("silence");
     } finally {
-      liveReload?.close();
       globalThis.ReadableStream = NativeReadableStream;
+      liveReload?.close();
     }
   });
 

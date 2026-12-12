@@ -1782,6 +1782,7 @@ describe("build helpers", () => {
     const project = await makeTemporaryDirectory();
     const source = join(project, "site");
     await makeSource(source);
+    // The cleanup of the missing folder must not replace the build error.
     await expect(
       build({
         sourceDir: source,
@@ -1792,7 +1793,6 @@ describe("build helpers", () => {
           throw new Error("generate failed");
         },
       }),
-      // The cleanup of the missing folder must not replace this error.
     ).rejects.toThrow("generate failed");
   });
 

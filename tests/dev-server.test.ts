@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -408,9 +409,13 @@ describe("development source watching", () => {
       await Bun.sleep(25);
       // Sources that did not change start no build.
       expect(builds.count).toBe(0);
-      await writeFile(source, "two");
+      // A rename changes the file in one step. A plain write empties the file
+      // first, and a source check at that moment sees one more change.
+      const next = join(project, "next.html");
+      await writeFile(next, "two");
+      await rename(next, source);
       await within(reloaded, "the reload after the rebuild", 2_000);
-      // One change gives one build, also after more source checks.
+      // One change gives one build, and later source checks start no other.
       await Bun.sleep(30);
       expect(builds.count).toBe(1);
     } finally {
