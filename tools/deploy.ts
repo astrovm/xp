@@ -1201,14 +1201,15 @@ export function parseBuildArguments(arguments_: string[]): {
   let outputDir = DEFAULT_OUTPUT_DIR;
   let revision = "HEAD";
   let stabilityDelayMs = DEFAULT_UPDATE_STABILITY_DELAY_MS;
-  for (let index = 0; index < arguments_.length; index += 1) {
-    const argument = arguments_[index];
+  // The loop and each option's value read from one iterator, which only moves forward.
+  const rest = arguments_[Symbol.iterator]();
+  for (const argument of rest) {
     if (
       argument === "--output" ||
       argument === "--revision" ||
       argument === "--update-delay-hours"
     ) {
-      const value = arguments_[index + 1];
+      const value = rest.next().value;
       if (!value) throw new Error(`${argument} requires a value`);
       if (argument === "--output")
         outputDir = isAbsolute(value) ? value : resolve(value);
@@ -1220,7 +1221,6 @@ export function parseBuildArguments(arguments_: string[]): {
         }
         stabilityDelayMs = Math.round(hours * 60 * 60 * 1000);
       }
-      index += 1;
     } else {
       throw new Error(`Unknown argument: ${argument}`);
     }

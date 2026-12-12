@@ -11,6 +11,7 @@ import {
   parseServerArguments,
   startDevelopmentServer,
 } from "../tools/dev-server";
+import { nextChunk, within } from "./helpers/waiting";
 
 const temporaryDirectories = [];
 const makeTemporaryDirectory = async () => {
@@ -40,6 +41,9 @@ describe("development server wiring", () => {
                 if (failing) throw new TypeError("stream closed");
                 enqueue(chunk);
               },
+              // close() ends each client it still has when an expectation
+              // fails, and must not hide that failure.
+              close: () => controller.close(),
             });
           },
         });
@@ -47,24 +51,16 @@ describe("development server wiring", () => {
     };
     let liveReload;
     try {
-      liveReload = createDevelopmentLiveReload({ heartbeatMs: 5 });
+      liveReload = createDevelopmentLiveReload({ heartbeatMs: 20 });
       const reader = liveReload.response().body!.getReader();
-      const decoder = new TextDecoder();
-      expect(decoder.decode((await reader.read()).value)).toContain(
-        "connected",
-      );
-      expect(decoder.decode((await reader.read()).value)).toContain(
-        "heartbeat",
-      );
+      expect(await nextChunk(reader)).toContain("connected");
+      expect(await nextChunk(reader)).toContain("heartbeat");
       failing = true;
       liveReload.reload();
       failing = false;
       liveReload.reload();
-      const next = await Promise.race([
-        reader.read().then(() => "message"),
-        Bun.sleep(30).then(() => "silence"),
-      ]);
-      expect(next).toBe("silence");
+      // Long enough for the second reload and two more heartbeats.
+      expect(await nextChunk(reader, 60)).toBe("silence");
     } finally {
       liveReload?.close();
       globalThis.ReadableStream = NativeReadableStream;
@@ -74,9 +70,12 @@ describe("development server wiring", () => {
   test("closing live reload ends every connected event stream", async () => {
     const liveReload = createDevelopmentLiveReload();
     const reader = liveReload.response().body.getReader();
-    await reader.read();
+    expect(await nextChunk(reader)).toContain("connected");
     liveReload.close();
-    expect(await reader.read()).toEqual({ done: true, value: undefined });
+    expect(await within(reader.read(), "the end of the event stream")).toEqual({
+      done: true,
+      value: undefined,
+    });
   });
 
   const fakeServer = () => {
