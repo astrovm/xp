@@ -458,8 +458,9 @@ export function parseServerArguments(arguments_: string[]): ServerArguments {
     production: false,
     sync: true,
   };
-  for (let index = 0; index < arguments_.length; index += 1) {
-    const argument = arguments_[index];
+  // The loop and each option's value read from one iterator, which only moves forward.
+  const rest = arguments_[Symbol.iterator]();
+  for (const argument of rest) {
     if (argument === "--rebuild") {
       parsed.force = true;
       continue;
@@ -477,7 +478,7 @@ export function parseServerArguments(arguments_: string[]): ServerArguments {
       argument === "--hostname" ||
       argument === "--port"
     ) {
-      const value = arguments_[index + 1];
+      const value = rest.next().value;
       if (!value) throw new Error(`${argument} requires a value`);
       if (argument === "--directory") parsed.directory = resolve(value);
       else if (argument === "--hostname") parsed.hostname = value;
@@ -491,7 +492,6 @@ export function parseServerArguments(arguments_: string[]): ServerArguments {
           throw new Error("--port must be an integer between 0 and 65535");
         }
       }
-      index += 1;
       continue;
     }
     throw new Error(`Unknown argument: ${argument}`);

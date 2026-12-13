@@ -1778,6 +1778,24 @@ describe("build helpers", () => {
     log.mockRestore();
   });
 
+  test("reports the build error when the temporary folder is already gone", async () => {
+    const project = await makeTemporaryDirectory();
+    const source = join(project, "site");
+    await makeSource(source);
+    // The cleanup of the missing folder must not replace the build error.
+    await expect(
+      build({
+        sourceDir: source,
+        outputDir: join(project, "dist"),
+        installRuffle: async (jsDir) => writeFiles(jsDir, ruffleRuntime),
+        generate: async (directory) => {
+          await rm(dirname(directory), { recursive: true });
+          throw new Error("generate failed");
+        },
+      }),
+    ).rejects.toThrow("generate failed");
+  });
+
   test("reports command-line build failures", () => {
     const result = Bun.spawnSync(
       bunCommand(join(import.meta.dir, "..", "tools", "deploy.ts"), "--bogus"),

@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -24,6 +25,7 @@ import {
   runDevelopmentServerCommand,
 } from "../tools/dev-server";
 import { bunCommand } from "./helpers/coverage";
+import { nextChunk, within } from "./helpers/waiting";
 
 const temporaryDirectories: string[] = [];
 const projectRoot = join(import.meta.dir, "..");
@@ -48,15 +50,21 @@ function git(project: string, ...arguments_: string[]) {
   if (!result.success) throw new Error(result.stderr.toString());
 }
 
-// Reads one chunk, or returns "silence" when no chunk arrives in time.
-async function nextChunk(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  waitMs = 40,
-): Promise<string> {
-  return Promise.race([
-    reader.read().then(({ value }) => new TextDecoder().decode(value)),
-    Bun.sleep(waitMs).then(() => "silence"),
-  ]);
+type BuildResult = { rebuilt: boolean };
+
+// A fake rebuild that counts its calls and plays `steps` in order. A build
+// after the last step never ends. So a watcher that rebuilds in a loop stops
+// there, and the count shows the extra build. An endless loop of builds that
+// end at once would keep the timers of the test from running.
+function fakeBuilds(...steps: (() => Promise<BuildResult>)[]) {
+  const builds = {
+    count: 0,
+    rebuild(): Promise<BuildResult> {
+      const step = steps[builds.count++];
+      return step ? step() : new Promise<never>(() => {});
+    },
+  };
+  return builds;
 }
 
 async function makeTemporaryDirectory(): Promise<string> {
@@ -320,24 +328,26 @@ describe("Bun request handler", () => {
     const liveReload = createDevelopmentLiveReload();
     const handler = createRequestHandler(root, fetch, liveReload);
 
-    const page = await handler(new Request("http://localhost/"));
-    const pageHtml = await page.text();
-    expect(pageHtml).toContain("window.ASTRO_DEV = true");
-    expect(pageHtml).toContain(`new EventSource("${DEV_RELOAD_PATH}")`);
+    try {
+      const page = await handler(new Request("http://localhost/"));
+      // Only the reload path is an event stream, which never ends.
+      expect(page.headers.get("content-type")).toStartWith("text/html");
+      const pageHtml = await within(page.text(), "the page");
+      expect(pageHtml).toContain("window.ASTRO_DEV = true");
+      expect(pageHtml).toContain(`new EventSource("${DEV_RELOAD_PATH}")`);
 
-    const response = await handler(
-      new Request(`http://localhost${DEV_RELOAD_PATH}`),
-    );
-    expect(response.headers.get("content-type")).toBe("text/event-stream");
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    expect(decoder.decode((await reader.read()).value)).toContain("connected");
-    liveReload.reload();
-    expect(decoder.decode((await reader.read()).value)).toContain(
-      "event: reload",
-    );
-    await reader.cancel();
-    liveReload.close();
+      const response = await handler(
+        new Request(`http://localhost${DEV_RELOAD_PATH}`),
+      );
+      expect(response.headers.get("content-type")).toBe("text/event-stream");
+      const reader = response.body!.getReader();
+      expect(await nextChunk(reader)).toContain("connected");
+      liveReload.reload();
+      expect(await nextChunk(reader)).toContain("event: reload");
+      await reader.cancel();
+    } finally {
+      liveReload.close();
+    }
   });
 
   test("replaces the production service worker in development", async () => {
@@ -346,12 +356,15 @@ describe("Bun request handler", () => {
     const liveReload = createDevelopmentLiveReload();
     const handler = createRequestHandler(root, fetch, liveReload);
 
-    const response = await handler(new Request("http://localhost/sw.js"));
-    const worker = await response.text();
-    expect(worker).toContain('name.startsWith("astro-xp")');
-    expect(worker).toContain("self.registration.unregister()");
-    expect(response.headers.get("cache-control")).toContain("no-store");
-    liveReload.close();
+    try {
+      const response = await handler(new Request("http://localhost/sw.js"));
+      const worker = await within(response.text(), "the worker");
+      expect(worker).toContain('name.startsWith("astro-xp")');
+      expect(worker).toContain("self.registration.unregister()");
+      expect(response.headers.get("cache-control")).toContain("no-store");
+    } finally {
+      liveReload.close();
+    }
   });
 
   test("serves production HTML and service worker unchanged for preview", async () => {
@@ -365,6 +378,12 @@ describe("Bun request handler", () => {
 
     const worker = await handler(new Request("http://localhost/sw.js"));
     expect(await worker.text()).toBe("self.productionWorker = true;");
+
+    // Only a development server has reload events.
+    const events = await handler(
+      new Request(`http://localhost${DEV_RELOAD_PATH}`),
+    );
+    expect(events.status).toBe(404);
   });
 });
 
@@ -374,7 +393,7 @@ describe("development source watching", () => {
     await mkdir(join(project, "site"), { recursive: true });
     const source = join(project, "site", "index.html");
     await writeFile(source, "one");
-    let builds = 0;
+    const builds = fakeBuilds(async () => ({ rebuilt: true }));
     let resolveReload!: () => void;
     const reloaded = new Promise<void>((resolve) => {
       resolveReload = resolve;
@@ -383,22 +402,22 @@ describe("development source watching", () => {
       debounceMs: 10,
       onReload: resolveReload,
       projectDir: project,
-      rebuild: async () => {
-        builds += 1;
-        return { rebuilt: true };
-      },
+      rebuild: builds.rebuild,
     });
 
     try {
       await Bun.sleep(25);
-      await writeFile(source, "two");
-      await Promise.race([
-        reloaded,
-        Bun.sleep(2_000).then(() => {
-          throw new Error("Timed out waiting for the development rebuild");
-        }),
-      ]);
-      expect(builds).toBe(1);
+      // Sources that did not change start no build.
+      expect(builds.count).toBe(0);
+      // A rename changes the file in one step. A plain write empties the file
+      // first, and a source check at that moment sees one more change.
+      const next = join(project, "next.html");
+      await writeFile(next, "two");
+      await rename(next, source);
+      await within(reloaded, "the reload after the rebuild", 2_000);
+      // One change gives one build, and later source checks start no other.
+      await Bun.sleep(30);
+      expect(builds.count).toBe(1);
     } finally {
       watcher.close();
     }
@@ -572,7 +591,7 @@ describe("development server edge cases", () => {
 
   test("does not overlap fingerprint checks while a source check is pending", async () => {
     let checks = 0;
-    let builds = 0;
+    const builds = fakeBuilds(async () => ({ rebuilt: true }));
     let checkStarted!: () => void;
     let finishCheck!: () => void;
     let reload!: () => void;
@@ -597,20 +616,17 @@ describe("development server edge cases", () => {
         return "changed";
       },
       onReload: reload,
-      rebuild: async () => {
-        builds += 1;
-        return { rebuilt: true };
-      },
+      rebuild: builds.rebuild,
     });
     try {
-      await started;
+      await within(started, "the second source check");
       // Several timer ticks occur while the first source check is held open.
       await Bun.sleep(30);
       expect(checks).toBe(2);
-      expect(builds).toBe(0);
+      expect(builds.count).toBe(0);
       finishCheck();
-      await reloaded;
-      expect(builds).toBe(1);
+      await within(reloaded, "the reload after the rebuild");
+      expect(builds.count).toBe(1);
     } finally {
       watcher.close();
       finishCheck();
@@ -623,7 +639,7 @@ describe("development server edge cases", () => {
     console.error = (...arguments_: unknown[]) => errors.push(arguments_);
     let version = 0;
     let finishFirstBuild!: () => void;
-    const results: (() => Promise<{ rebuilt: boolean }>)[] = [
+    const builds = fakeBuilds(
       () =>
         new Promise((resolve) => {
           finishFirstBuild = () => resolve({ rebuilt: false });
@@ -634,8 +650,7 @@ describe("development server edge cases", () => {
       async () => {
         throw "plain failure";
       },
-    ];
-    let builds = 0;
+    );
     let reloads = 0;
     const watcher = await watchDevelopmentBuild({
       debounceMs: 5,
@@ -647,7 +662,7 @@ describe("development server edge cases", () => {
       onReload: () => {
         reloads += 1;
       },
-      rebuild: () => results[builds++]!(),
+      rebuild: builds.rebuild,
     });
     try {
       const waitFor = async (condition: () => boolean) => {
@@ -655,16 +670,25 @@ describe("development server edge cases", () => {
           await Bun.sleep(5);
         expect(condition()).toBeTrue();
       };
+      // Waits for build `count` to start. A higher count is a build that
+      // nothing asked for.
+      const waitForBuild = async (count: number) => {
+        await waitFor(() => builds.count >= count);
+        expect(builds.count).toBe(count);
+      };
       version = 1;
-      await waitFor(() => builds === 1);
+      await waitForBuild(1);
       version = 2;
       await Bun.sleep(30);
       // The change waits for the running build.
-      expect(builds).toBe(1);
+      expect(builds.count).toBe(1);
       finishFirstBuild();
-      await waitFor(() => builds === 2);
+      await waitForBuild(2);
+      // The queued change builds one time only.
+      await Bun.sleep(30);
+      expect(builds.count).toBe(2);
       version = 3;
-      await waitFor(() => builds === 3);
+      await waitForBuild(3);
       version = 99;
       await waitFor(() =>
         errors.some(([, message]) => message === "git unavailable"),
@@ -687,10 +711,13 @@ describe("development server edge cases", () => {
     );
     // No build finished with changes, so no page reloads.
     expect(reloads).toBe(0);
+    // A failed source check and a failed build start no other build.
+    expect(builds.count).toBe(3);
   });
 
   test("stops checking sources when closed", async () => {
     let checks = 0;
+    const builds = fakeBuilds();
     const watcher = await watchDevelopmentBuild({
       debounceMs: 5,
       fingerprint: async () => {
@@ -698,7 +725,7 @@ describe("development server edge cases", () => {
         return "unchanged";
       },
       onReload: () => {},
-      rebuild: async () => ({ rebuilt: false }),
+      rebuild: builds.rebuild,
     });
     await Bun.sleep(30);
     watcher.close();
@@ -706,6 +733,8 @@ describe("development server edge cases", () => {
     expect(checksWhenClosed).toBeGreaterThan(1);
     await Bun.sleep(30);
     expect(checks).toBe(checksWhenClosed);
+    // No check found a change, so nothing was built.
+    expect(builds.count).toBe(0);
   });
 
   const serverScript = join(import.meta.dir, "..", "tools", "dev-server.ts");
@@ -735,6 +764,15 @@ describe("development server edge cases", () => {
     };
   }
 
+  // Gets a page of a started server. A page that never ends fails here, not
+  // at the test timeout.
+  const pageText = (url: string) =>
+    within(
+      fetch(url).then((response) => response.text()),
+      "the page",
+      10_000,
+    );
+
   test("refuses to serve an unbuilt directory without synchronization", async () => {
     const directory = await makeTemporaryDirectory();
     const result = Bun.spawnSync(
@@ -757,9 +795,7 @@ describe("development server edge cases", () => {
       directory,
     );
     try {
-      expect(await (await fetch(server.url)).text()).toBe(
-        "<body>preview</body>",
-      );
+      expect(await pageText(server.url)).toBe("<body>preview</body>");
     } finally {
       await server.stop();
     }
@@ -778,9 +814,7 @@ describe("development server edge cases", () => {
     );
     const server = await startServer("--port", "0", "--directory", directory);
     try {
-      expect(await (await fetch(server.url)).text()).toContain(
-        "window.ASTRO_DEV = true",
-      );
+      expect(await pageText(server.url)).toContain("window.ASTRO_DEV = true");
     } finally {
       await server.stop();
     }
@@ -835,13 +869,14 @@ describe("development server responses", () => {
     const liveReload = createDevelopmentLiveReload();
     const handler = createRequestHandler(root, fetch, liveReload);
     try {
-      const page = await (
-        await handler(new Request("http://localhost/"))
-      ).text();
+      const page = await within(
+        (await handler(new Request("http://localhost/"))).text(),
+        "the page",
+      );
       expect(page.startsWith("<body>site<script>")).toBeTrue();
       expect(page.endsWith("</script>\n  </body>")).toBeTrue();
       const javascript = await handler(new Request("http://localhost/main.js"));
-      expect(await javascript.text()).toBe(script);
+      expect(await within(javascript.text(), "the script")).toBe(script);
       expect(javascript.headers.get("content-length")).toBe(
         String(script.length),
       );
@@ -894,7 +929,7 @@ describe("development server responses", () => {
     liveReload.close();
     const reader = liveReload.response().body!.getReader();
     expect(await nextChunk(reader)).toContain("connected");
-    expect(await nextChunk(reader)).toBe("silence");
+    expect(await nextChunk(reader, 40)).toBe("silence");
     await reader.cancel();
   });
 });
