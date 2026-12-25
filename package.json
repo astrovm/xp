@@ -1,5 +1,5 @@
 {
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "test": "bun run typecheck && bun test --parallel=4 --timeout 30000 && bun run validate:javascript && bun run validate:icons",
     "test:timezones": "scripts/test-timezones.sh",
@@ -30,17 +30,17 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@hughescr/stryker-bun-runner": "1.8.3",
-    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/core": "10.2.0",
     "@types/bun": "^1.4.2",
     "@types/istanbul-lib-coverage": "^2.0.6",
     "@types/istanbul-lib-instrument": "^1.7.8",
     "@types/istanbul-lib-report": "^3.0.3",
     "@types/istanbul-reports": "^3.0.4",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "@typescript/native": "npm:typescript@7.1.2",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
     "fake-indexeddb": "^6.2.5",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "happy-dom": "21.0.4",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-instrument": "^6.0.3",
@@ -48,9 +48,9 @@
     "istanbul-reports": "^3.2.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0",
+    "typescript-eslint": "8.77.0",
     "wawoff2": "2.0.1",
-    "wrangler": "4.174.0"
+    "wrangler": "4.176.2"
   },
   "dependencies": {
     "@nktkas/bmp": "^5.0.0",
