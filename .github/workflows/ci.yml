@@ -40,11 +40,12 @@ jobs:
         if: github.event_name != 'push'
         run: bun run quality
 
-      - name: Run tests
+      - name: Typecheck and validate assets
         if: github.event_name != 'push'
-        run: bun run test
+        run: bun run check
 
-      - name: Enforce first-party coverage
+      # Runs every test `bun run test` runs, so CI doesn't run them twice.
+      - name: Run tests and enforce first-party coverage
         if: github.event_name != 'push'
         run: bun run test:coverage
 

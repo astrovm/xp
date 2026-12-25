@@ -22,7 +22,7 @@ on:
       - scripts/mutants-comment.sh
       - .github/workflows/mutants.yml
   schedule:
-    - cron: "0 5 * * 6"
+    - cron: "51 8 * * 6"
   workflow_dispatch:
     inputs:
       quarter:

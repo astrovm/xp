@@ -37,10 +37,48 @@ const shellScripts = [
 
 const activeWindows = new Set<Window>();
 
+// The page's code is the same for every window of a test process, so it is read,
+// instrumented and bundled once.
+const once = <T>(make: () => Promise<T>) => {
+  let made: Promise<T> | undefined;
+  return () => (made ??= make());
+};
+
 const readScript = async (path: string) => {
   const url = new URL(path, projectDirectory);
   return instrumentSource(await Bun.file(url).text(), fileURLToPath(url));
 };
+
+const pageScripts = once(() => Promise.all(scripts.map(readScript)));
+
+// Happy DOM evaluates separately injected classic scripts in isolated lexical
+// environments. Real browsers share one global lexical environment, so join
+// the ordered shell modules before evaluation to preserve browser semantics.
+const shellScript = once(
+  async () =>
+    (await Promise.all(shellScripts.map(readScript))).join("\n") +
+    "\nwindow.__completeBootForTest = finishBootSequence;" +
+    // The open windows, for tests that check what a window keeps.
+    "\nwindow.__openWindowsForTest = openWindows;",
+);
+
+const applicationScript = once(async () => {
+  const bundle = await Bun.build({
+    entrypoints: [new URL("site/apps/index.js", projectDirectory).pathname],
+    // The IIFE cannot supply import.meta.url. Resolve the worker as if its
+    // client were still a standalone module, as it is in the release.
+    define: {
+      "import.meta.url": JSON.stringify(
+        new URL("site/apps/core/tiff-preview-client.js", projectDirectory).href,
+      ),
+    },
+    format: "iife",
+    plugins: coverageBuildPlugins,
+    target: "browser",
+  });
+  if (!bundle.success) throw new Error(bundle.logs.join("\n"));
+  return bundle.outputs[0].text();
+});
 
 export const flushShell = () =>
   new Promise((resolve) => setTimeout(resolve, 0));
@@ -234,11 +272,12 @@ export async function loadShell({
   };
 
   beforeScripts(window);
-  for (const path of scripts) {
+  const evaluate = (code: string) => {
     const script = document.createElement("script");
-    script.textContent = await readScript(path);
+    script.textContent = code;
     document.body.appendChild(script);
-  }
+  };
+  for (const code of await pageScripts()) evaluate(code);
 
   const emptyLibrary = {
     subscribe() {
@@ -340,36 +379,8 @@ export async function loadShell({
   if (gameDataManager)
     window.AstroGameData.createManager = () => gameDataManager;
 
-  // Happy DOM evaluates separately injected classic scripts in isolated lexical
-  // environments. Real browsers share one global lexical environment, so join
-  // the ordered shell modules before evaluation to preserve browser semantics.
-  const script = document.createElement("script");
-  script.textContent =
-    (await Promise.all(shellScripts.map(readScript))).join("\n") +
-    "\nwindow.__completeBootForTest = finishBootSequence;" +
-    // The open windows, for tests that check what a window keeps.
-    "\nwindow.__openWindowsForTest = openWindows;";
-  document.body.appendChild(script);
-
-  const applicationBundle = await Bun.build({
-    entrypoints: [new URL("site/apps/index.js", projectDirectory).pathname],
-    // The IIFE cannot supply import.meta.url. Resolve the worker as if its
-    // client were still a standalone module, as it is in the release.
-    define: {
-      "import.meta.url": JSON.stringify(
-        new URL("site/apps/core/tiff-preview-client.js", projectDirectory).href,
-      ),
-    },
-    format: "iife",
-    plugins: coverageBuildPlugins,
-    target: "browser",
-  });
-  if (!applicationBundle.success) {
-    throw new Error(applicationBundle.logs.join("\n"));
-  }
-  const applicationScript = document.createElement("script");
-  applicationScript.textContent = await applicationBundle.outputs[0].text();
-  document.body.appendChild(applicationScript);
+  evaluate(await shellScript());
+  evaluate(await applicationScript());
   if (preloadApplications)
     await Promise.all(
       window.XPApplicationRegistry.values().map((application) =>
