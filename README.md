@@ -119,8 +119,7 @@ Run these before pushing:
 | Command                 | What it runs                           |
 | ----------------------- | -------------------------------------- |
 | `bun run quality`       | Prettier and ESLint                    |
-| `bun run test`          | typecheck, asset validation, and tests |
-| `bun run check`         | typecheck and asset validation         |
+| `bun run test`          | typecheck, tests, and asset validation |
 | `bun run test:coverage` | tests with first-party coverage        |
 
 Typechecking uses the native TypeScript 7 compiler from `@typescript/native`. TypeScript 6 stays installed because TypeScript ESLint still needs it.
