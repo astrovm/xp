@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@hughescr/stryker-bun-runner": "1.8.3",
+    "@hughescr/stryker-bun-runner": "1.8.4",
     "@stryker-mutator/core": "10.2.0",
     "@types/bun": "^1.4.2",
     "@types/istanbul-lib-coverage": "^2.0.6",
